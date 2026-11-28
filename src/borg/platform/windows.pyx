@@ -48,6 +48,8 @@ _CreateFileW.argtypes = [
     ctypes.wintypes.HANDLE,
 ]
 _CloseHandle = _kernel32.CloseHandle
+_CloseHandle.restype = ctypes.wintypes.BOOL
+_CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
 _SetFileTime = _kernel32.SetFileTime
 _SetFileTime.restype = ctypes.wintypes.BOOL
 _SetFileTime.argtypes = [

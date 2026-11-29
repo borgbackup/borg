@@ -1,6 +1,5 @@
 import ctypes
 import os
-import platform
 import subprocess
 import sys
 import tempfile
@@ -9,7 +8,7 @@ import pytest
 
 from .platform_test import skipif_not_win32
 from .. import are_symlinks_supported
-from ...platform import SyncFile, set_times
+from ...platform import SyncFile, get_hostid, set_times
 
 # Set module-level skips
 pytestmark = [skipif_not_win32]
@@ -155,7 +154,7 @@ def test_process_alive_access_denied(monkeypatch):
         return None
 
     monkeypatch.setattr(windows, "_OpenProcess", fake_open_process)
-    assert windows.process_alive(platform.node(), 4, 0) is True
+    assert windows.process_alive(get_hostid(), 4, 0) is True
 
 
 def test_process_alive_dead_process(monkeypatch):
@@ -167,7 +166,7 @@ def test_process_alive_dead_process(monkeypatch):
         return None
 
     monkeypatch.setattr(windows, "_OpenProcess", fake_open_process)
-    assert windows.process_alive(platform.node(), 999999, 0) is False
+    assert windows.process_alive(get_hostid(), 999999, 0) is False
 
 
 def test_process_alive_exited_with_open_handle():
@@ -177,15 +176,29 @@ def test_process_alive_exited_with_open_handle():
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     handle = None
     try:
-        assert windows.process_alive(platform.node(), proc.pid, 0) is True
+        assert windows.process_alive(get_hostid(), proc.pid, 0) is True
         handle = windows._OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, False, proc.pid)
         assert handle
         proc.kill()
         proc.wait()
-        assert windows.process_alive(platform.node(), proc.pid, 0) is False
+        assert windows.process_alive(get_hostid(), proc.pid, 0) is False
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
         if handle:
             windows._CloseHandle(handle)
+
+
+def test_process_alive_different_host_or_thread(monkeypatch):
+    """process_alive returns True without querying OS if host != hostid or thread != 0."""
+    from ...platform import windows
+
+    def fail_if_called(*args):
+        raise AssertionError("_OpenProcess should not be called for remote host or non-zero thread")
+
+    monkeypatch.setattr(windows, "_OpenProcess", fail_if_called)
+    hostid = get_hostid()
+    assert windows.process_alive(hostid + "-other", 999999, 0) is True
+    assert windows.process_alive(hostid.split("@")[0], 999999, 0) is True
+    assert windows.process_alive(hostid, 999999, 1) is True

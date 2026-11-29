@@ -3,7 +3,6 @@ import ctypes.wintypes
 import errno as errno_mod
 import msvcrt
 import os
-import platform
 
 from .base import SyncFile as BaseSyncFile
 from .base import MountEntry
@@ -185,9 +184,24 @@ def getosusername():
 def process_alive(host, pid, thread):
     """
     Check whether the (host, pid, thread_id) combination corresponds to a process potentially alive.
+
+    If the process is local, then this will be accurate. If the process is not local, then this
+    always returns True, since there is no real way to check.
     """
-    if host.split('@')[0].lower() != platform.node().lower():
-        # If not running on the same node, assume the process is running.
+    from . import get_hostid
+
+    hostid = get_hostid()
+    assert isinstance(host, str)
+    assert isinstance(hostid, str)
+    assert isinstance(pid, int)
+    assert isinstance(thread, int)
+
+    if host != hostid:
+        return True
+
+    if thread != 0:
+        # Currently, thread is always 0; if we ever decide to set this to a non-zero value,
+        # this code needs to be revisited to do a sensible thing.
         return True
 
     # If the process can be opened (or access is denied because it belongs to

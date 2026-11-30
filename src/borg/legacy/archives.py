@@ -105,10 +105,16 @@ class LegacyArchives:
             assert isinstance(match_patterns, list), f"match_pattern is a {type(match_patterns)}"
             for match in match_patterns:
                 if match.startswith("aid:"):
-                    wanted_id = match.removeprefix("aid:")
-                    archive_infos = [x for x in archive_infos if bin_to_hex(x.id).startswith(wanted_id)]
-                    if len(archive_infos) != 1:
+                    wanted_ids = [aid for aid in match.removeprefix("aid:").split(",") if aid]
+                    if not wanted_ids:
                         raise CommandError("archive ID based match needs to match precisely one archive ID")
+                    matched_ids = set()
+                    for wanted_id in wanted_ids:
+                        matches = [x for x in archive_infos if bin_to_hex(x.id).startswith(wanted_id)]
+                        if len(matches) != 1:
+                            raise CommandError("archive ID based match needs to match precisely one archive ID")
+                        matched_ids.add(matches[0].id)
+                    archive_infos = [x for x in archive_infos if x.id in matched_ids]
                 elif match.startswith("tags:"):
                     wanted_tags = match.removeprefix("tags:")
                     wanted_tags = [tag for tag in wanted_tags.split(",") if tag]

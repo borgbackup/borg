@@ -1,11 +1,11 @@
 # Contributors
 
-377 people have contributed to Borg, with 11,665 commits in total.
+379 people have contributed to Borg, with 11,678 commits in total.
 Thanks to everyone who helped!
 
 ![Contributors by commit count](FAME.svg)
 
-Generated on 2026-11-23 by `scripts/fame.py`, which computes the statistics with
+Generated on 2026-11-30 by `scripts/fame.py`, which computes the statistics with
 [git-fame](https://github.com/casperdcl/git-fame), from the `master` branch
 only - commits that exist solely on other branches or in unmerged pull requests
 are not counted.
@@ -21,14 +21,14 @@ show up there, so the number understates early contributions.  Generated files
 
 | Contributor | Commits | Lines | Files |
 |:---|---:|---:|---:|
-| Thomas Waldmann | 7,923 | 108,427 | 534 |
+| Thomas Waldmann | 7,931 | 108,446 | 534 |
 | Marian Beermann | 1,140 | 7,534 | 156 |
 | Jonas Borgström | 560 | 941 | 38 |
-| Mrityunjay Raj | 319 | 15,826 | 117 |
+| Mrityunjay Raj | 319 | 15,825 | 117 |
 | Antoine Beaupré | 285 | 437 | 33 |
 | Andrey Bienkowski | 72 | 200 | 16 |
+| dependabot[bot] | 72 | 48 | 14 |
 | Ted Lawson | 71 | 4,357 | 39 |
-| dependabot[bot] | 70 | 48 | 14 |
 | Thalian | 63 | 560 | 28 |
 | Martin Hostettler | 46 | 2,558 | 9 |
 | Milkey Mouse | 42 | 239 | 12 |
@@ -40,7 +40,7 @@ show up there, so the number understates early contributions.  Generated files
 | anarcat | 24 | 33 | 4 |
 | Hugo Wallenburg | 23 | 1,101 | 11 |
 | Michael Hanselmann | 22 | 71 | 3 |
-| ThomasWaldmann | 17 | 182 | 1 |
+| ThomasWaldmann | 18 | 182 | 1 |
 | Björn Ketelaars | 17 | 28 | 4 |
 | SanskritFritz | 17 | 0 | 0 |
 | Lee Bousfield | 14 | 157 | 9 |
@@ -48,7 +48,7 @@ show up there, so the number understates early contributions.  Generated files
 | Daniel Rudolf | 13 | 213 | 14 |
 | Robin Schneider | 13 | 18 | 8 |
 | Elmar Hoffmann | 12 | 90 | 6 |
-| Jürg Rast | 12 | 72 | 11 |
+| Jürg Rast | 12 | 57 | 11 |
 | Ronny Pfannschmidt | 12 | 20 | 4 |
 | mh4ckt3mh4ckt1c4s | 11 | 0 | 0 |
 | Teemu Toivanen | 10 | 14 | 2 |
@@ -200,6 +200,7 @@ show up there, so the number understates early contributions.  Generated files
 | ebabcock93 | 1 | 84 | 1 |
 | Rohan salunke | 1 | 62 | 8 |
 | Xiaocheng Song | 1 | 59 | 4 |
+| ANIKET UNDERIYA | 1 | 46 | 2 |
 | mrityunjay | 1 | 40 | 5 |
 | borkd | 1 | 37 | 1 |
 | James Vasile | 1 | 36 | 1 |
@@ -250,6 +251,7 @@ show up there, so the number understates early contributions.  Generated files
 | vhadzhiev | 1 | 2 | 1 |
 | Abhijeet | 1 | 1 | 1 |
 | Andreas Vögele | 1 | 1 | 1 |
+| Aniket Underiya | 1 | 1 | 1 |
 | Ceesjan Luiten | 1 | 1 | 1 |
 | Christian Paul | 1 | 1 | 1 |
 | Coenraad Loubser | 1 | 1 | 1 |

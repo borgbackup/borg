@@ -27,6 +27,7 @@ ERROR_FILE_EXISTS = 80
 
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
 
 # a FILETIME counts 100ns intervals since 1601-01-01, our timestamps count ns since 1970-01-01.
 FILETIME_EPOCH_OFFSET_NS = 11644473600 * 1000000000
@@ -61,6 +62,9 @@ _SetFileTime.argtypes = [
 _OpenProcess = _kernel32.OpenProcess
 _OpenProcess.restype = ctypes.wintypes.HANDLE
 _OpenProcess.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.BOOL, ctypes.wintypes.DWORD]
+_GetExitCodeProcess = _kernel32.GetExitCodeProcess
+_GetExitCodeProcess.restype = ctypes.wintypes.BOOL
+_GetExitCodeProcess.argtypes = [ctypes.wintypes.HANDLE, ctypes.POINTER(ctypes.wintypes.DWORD)]
 
 INVALID_HANDLE_VALUE = ctypes.wintypes.HANDLE(-1).value
 
@@ -190,8 +194,15 @@ def process_alive(host, pid, thread):
     # another/elevated user), the process is alive.
     handle = _OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if handle:
-        _CloseHandle(handle)
-        return True
+        try:
+            exit_code = ctypes.wintypes.DWORD()
+            # Note: an exit code of 259 is indistinguishable from STILL_ACTIVE, so a process
+            # that exited with 259 is treated as alive (safe side; borg never exits with 259)
+            if _GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return exit_code.value == STILL_ACTIVE
+            return True
+        finally:
+            _CloseHandle(handle)
     if ctypes.get_last_error() == ERROR_ACCESS_DENIED:
         return True
     return False

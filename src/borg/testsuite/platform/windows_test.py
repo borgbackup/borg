@@ -1,4 +1,8 @@
+import ctypes
 import os
+import platform
+import subprocess
+import sys
 import tempfile
 
 import pytest
@@ -144,9 +148,7 @@ def test_set_times_nonexistent(tmp_path):
 
 def test_process_alive_access_denied(monkeypatch):
     """process_alive treats ERROR_ACCESS_DENIED (e.g. elevated/SYSTEM process) as alive."""
-    import ctypes
-    import platform
-    from borg.platform import windows
+    from ...platform import windows
 
     def fake_open_process(access, inherit, pid):
         ctypes.set_last_error(windows.ERROR_ACCESS_DENIED)
@@ -158,9 +160,7 @@ def test_process_alive_access_denied(monkeypatch):
 
 def test_process_alive_dead_process(monkeypatch):
     """process_alive returns False when OpenProcess fails with a non-access-denied error."""
-    import ctypes
-    import platform
-    from borg.platform import windows
+    from ...platform import windows
 
     def fake_open_process(access, inherit, pid):
         ctypes.set_last_error(87)  # ERROR_INVALID_PARAMETER
@@ -168,3 +168,24 @@ def test_process_alive_dead_process(monkeypatch):
 
     monkeypatch.setattr(windows, "_OpenProcess", fake_open_process)
     assert windows.process_alive(platform.node(), 999999, 0) is False
+
+
+def test_process_alive_exited_with_open_handle():
+    """process_alive returns False after process exits even if an open handle remains."""
+    from ...platform import windows
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    handle = None
+    try:
+        assert windows.process_alive(platform.node(), proc.pid, 0) is True
+        handle = windows._OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, False, proc.pid)
+        assert handle
+        proc.kill()
+        proc.wait()
+        assert windows.process_alive(platform.node(), proc.pid, 0) is False
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if handle:
+            windows._CloseHandle(handle)

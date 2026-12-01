@@ -415,8 +415,10 @@ def test_list_match_aid_multiple():
     p1 = bin_to_hex(_id(1))[:4]
     p2 = bin_to_hex(_id(2))[:4]
     assert la.list(match=[f"aid:{p1},{p2}"]) == [i1, i2]
-    with pytest.raises(CommandError):
+    with pytest.raises(CommandError, match=r"matched 0 archives"):
         la.list(match=[f"aid:{p1},deadbeef"])
+    with pytest.raises(CommandError, match=r"precisely one"):
+        la.list(match=["aid:"])
 
 
 # ── get_one ───────────────────────────────────────────────────────────────────────

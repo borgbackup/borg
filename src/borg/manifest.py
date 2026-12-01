@@ -285,7 +285,10 @@ class Archives:
                     for wanted_id in wanted_ids:
                         matches = [x for x in archive_infos if bin_to_hex(x.id).startswith(wanted_id)]
                         if len(matches) != 1:
-                            raise CommandError("archive ID based match needs to match precisely one archive ID")
+                            raise CommandError(
+                                f"aid:{wanted_id} matched {len(matches)} archives, "
+                                "but needs to match precisely one archive"
+                            )
                         matched_ids.add(matches[0].id)
                     archive_infos = [x for x in archive_infos if x.id in matched_ids]
                 elif match.startswith("tags:"):

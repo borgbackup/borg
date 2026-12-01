@@ -394,6 +394,7 @@ class HelpMixIn:
 
             # archive id prefix match:
             borg delete -a 'aid:d34db33f'
+            borg delete -a 'aid:d34db33f,1ddaae55'
 
             # host or user match
             borg delete -a 'user:kenny'

@@ -622,6 +622,26 @@ def test_list_exclude_aid():
     assert ar.list(exclude=[f"aid:{prefix}"]) == [i2]
 
 
+def test_list_exclude_aid_ambiguous():
+    id1 = bytes([0x01, 0x00]) + bytes(30)
+    id2 = bytes([0x01, 0x01]) + bytes(30)
+    i1 = _archiveinfo("a", id1)
+    i2 = _archiveinfo("b", id2)
+    ar = _stub_info_tuples([i1, i2])
+    prefix = bin_to_hex(id1)[:2]  # "01" — matches both IDs
+    with pytest.raises(CommandError, match=r"multiple"):
+        ar.list(exclude=[f"aid:{prefix}"])
+    # Even if an earlier exclude already matched one of them, the ambiguous aid: must fail.
+    with pytest.raises(CommandError, match=r"multiple"):
+        ar.list(exclude=[f"aid:{bin_to_hex(id1)[:4]}", f"aid:{prefix}"])
+
+
+def test_list_exclude_aid_no_match():
+    i1 = _archiveinfo("a", _id(1))
+    ar = _stub_info_tuples([i1])
+    assert ar.list(exclude=["aid:ffffffff"]) == [i1]
+
+
 def test_list_exclude_date():
     i1 = _archiveinfo("a", _id(1), ts=TS)
     i2 = _archiveinfo("b", _id(2), ts=TS2)

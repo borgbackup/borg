@@ -465,6 +465,27 @@ def test_list_exclude_aid():
     assert la.list(exclude=[f"aid:{prefix}"]) == [i2]
 
 
+def test_list_exclude_aid_ambiguous():
+    from ..helpers.parseformat import bin_to_hex
+
+    id1 = bytes([0x01, 0x00]) + bytes(30)
+    id2 = bytes([0x01, 0x01]) + bytes(30)
+    i1 = _archiveinfo("a", id1)
+    i2 = _archiveinfo("b", id2)
+    la = _make_list_target([i1, i2])
+    prefix = bin_to_hex(id1)[:2]
+    with pytest.raises(CommandError, match=r"multiple"):
+        la.list(exclude=[f"aid:{prefix}"])
+    with pytest.raises(CommandError, match=r"multiple"):
+        la.list(exclude=[f"aid:{bin_to_hex(id1)[:4]}", f"aid:{prefix}"])
+
+
+def test_list_exclude_aid_no_match():
+    i1 = _archiveinfo("a", _id(1))
+    la = _make_list_target([i1])
+    assert la.list(exclude=["aid:ffffffff"]) == [i1]
+
+
 def test_list_exclude_multiple_patterns():
     i1 = _archiveinfo("archive-a", _id(1), username="alice", hostname="laptop")
     i2 = _archiveinfo("archive-b", _id(2), username="bob", hostname="server")

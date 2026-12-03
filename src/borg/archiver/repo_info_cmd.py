@@ -2,7 +2,7 @@ import textwrap
 
 from ._common import with_repository, default_compression, default_chunker_params
 from ..constants import *  # NOQA
-from ..helpers import bin_to_hex, json_print, basic_json_data
+from ..helpers import bin_to_hex, format_file_size, json_print, basic_json_data
 from ..helpers.argparsing import ArgumentParser
 
 from ..logger import create_logger
@@ -20,6 +20,12 @@ class RepoInfoMixIn:
             "compression": str(default_compression(repository)),
             "chunker_params": ",".join(str(p) for p in default_chunker_params(repository)),
         }
+        if args.stats:
+            chunks = repository.list()
+            info["stats"] = {
+                "repository_size": sum(size for _, size in chunks),
+                "object_count": len(chunks),
+            }
 
         if args.json:
             json_print(info)
@@ -75,6 +81,10 @@ class RepoInfoMixIn:
 
             if hasattr(info["cache"], "path"):
                 output += "\nCache: {cache.path}\n".format(**info)
+            if args.stats:
+                stats = info["stats"]
+                repo_size = format_file_size(stats["repository_size"])
+                output = output.rstrip("\n") + f"\nRepository size: {repo_size} in {stats['object_count']} objects"
 
             print(output)
 
@@ -84,6 +94,9 @@ class RepoInfoMixIn:
         repo_info_epilog = process_epilog(
             """
         This command displays detailed information about the repository.
+
+        When ``--stats`` is given, it reads the repository chunk index (under a
+        shared lock) to report the repository size and object count.
         """
         )
         subparser = ArgumentParser(
@@ -91,3 +104,4 @@ class RepoInfoMixIn:
         )
         subparsers.add_subcommand("repo-info", subparser, help="show repository information")
         subparser.add_argument("--json", action="store_true", help="format output as JSON")
+        subparser.add_argument("--stats", action="store_true", help="print statistics for the repository")

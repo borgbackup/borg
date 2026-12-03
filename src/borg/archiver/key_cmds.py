@@ -204,10 +204,9 @@ class KeysMixIn:
 
         Before storing anything, the imported borg key is checked: it must be a
         well-formed borg key, it must unlock with its passphrase and it must belong
-        to this repository. The passphrase is taken from ``BORG_PASSPHRASE`` (or
-        ``BORG_PASSCOMMAND``, ``BORG_PASSPHRASE_FD``) or asked for interactively.
-        If any check fails, nothing is stored and the existing borg keys stay as
-        they are. A wrong passphrase and a damaged key backup can not be told apart.
+        to this repository. If any check fails, nothing is stored and the existing
+        borg keys stay as they are. A wrong passphrase and a damaged key backup can
+        not be told apart.
 
         Where the imported key is stored is decided by ``--key-location``:
 

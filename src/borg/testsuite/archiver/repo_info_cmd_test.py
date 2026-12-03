@@ -92,10 +92,17 @@ def test_info_stats_with_data(archivers, request):
     cmd(archiver, "create", "test", "input")
 
     info_text = cmd(archiver, "repo-info", "--stats")
-    assert "Repository size:" in info_text
-    assert "objects" in info_text
-
     info_json = json.loads(cmd(archiver, "repo-info", "--stats", "--json"))
     stats = info_json["stats"]
     assert stats["repository_size"] > 0
     assert stats["object_count"] > 0
+
+    from ...helpers import format_file_size
+
+    expected_size = format_file_size(stats["repository_size"])
+    expected_label = "object" if stats["object_count"] == 1 else "objects"
+    assert f"Repository size: {expected_size} in {stats['object_count']} {expected_label}" in info_text
+
+    cmd(archiver, "compact")
+    info_json_after_compact = json.loads(cmd(archiver, "repo-info", "--stats", "--json"))
+    assert info_json_after_compact["stats"] == stats

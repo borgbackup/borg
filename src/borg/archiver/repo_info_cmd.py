@@ -21,11 +21,8 @@ class RepoInfoMixIn:
             "chunker_params": ",".join(str(p) for p in default_chunker_params(repository)),
         }
         if args.stats:
-            chunks = repository.list()
-            info["stats"] = {
-                "repository_size": sum(size for _, size in chunks),
-                "object_count": len(chunks),
-            }
+            repository_size, object_count = repository.stats()
+            info["stats"] = {"repository_size": repository_size, "object_count": object_count}
 
         if args.json:
             json_print(info)
@@ -56,8 +53,7 @@ class RepoInfoMixIn:
                     defaults[name] += " (built-in)"
 
             output = (
-                textwrap.dedent(
-                    """
+                textwrap.dedent("""
             Repository ID: {id}
             Location: {location}
             Repository version: {version}
@@ -65,8 +61,7 @@ class RepoInfoMixIn:
             Security directory: {security_dir}
             Default compression: {compression}
             Default chunker params: {chunker_params}
-            """
-                )
+            """)
                 .strip()
                 .format(
                     id=bin_to_hex(repository.id),
@@ -84,24 +79,28 @@ class RepoInfoMixIn:
             if args.stats:
                 stats = info["stats"]
                 repo_size = format_file_size(stats["repository_size"])
-                output = output.rstrip("\n") + f"\nRepository size: {repo_size} in {stats['object_count']} objects"
+                count = stats["object_count"]
+                objects_label = "object" if count == 1 else "objects"
+                output = output.rstrip("\n") + f"\nRepository size: {repo_size} in {count} {objects_label}"
 
             print(output)
 
     def build_parser_repo_info(self, subparsers, common_parser, mid_common_parser):
         from ._common import process_epilog
 
-        repo_info_epilog = process_epilog(
-            """
+        repo_info_epilog = process_epilog("""
         This command displays detailed information about the repository.
 
         When ``--stats`` is given, it reads the repository chunk index (under a
-        shared lock) to report the repository size and object count.
-        """
-        )
+        shared lock) to report the total size and count of indexed objects.
+        Note that unindexed bytes in pack files from deleted or replaced archives
+        are not included and are only reclaimed by ``borg compact``. On remote
+        repositories, computing ``--stats`` requires downloading and merging the
+        repository index, which can add noticeable latency.
+        """)
         subparser = ArgumentParser(
             parents=[common_parser], description=self.do_repo_info.__doc__, epilog=repo_info_epilog
         )
         subparsers.add_subcommand("repo-info", subparser, help="show repository information")
         subparser.add_argument("--json", action="store_true", help="format output as JSON")
-        subparser.add_argument("--stats", action="store_true", help="print statistics for the repository")
+        subparser.add_argument("--stats", action="store_true", help="show repository size and object count")

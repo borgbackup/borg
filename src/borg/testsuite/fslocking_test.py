@@ -1,8 +1,12 @@
+import json
+import os
 import random
+import stat
 import time
 from pathlib import Path
 from threading import Thread, Lock as ThreadingLock
 from traceback import format_exc
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +20,7 @@ from ..fslocking import (
     REMOVE,
     SHARED,
     EXCLUSIVE,
+    LockFailed,
     LockTimeout,
     NotLocked,
     NotMyLock,
@@ -306,6 +311,13 @@ class TestLock:
         assert lock.id == new_id
         lock.release()
 
+    def test_release_exclusive_releases_underlying_lock_on_corrupt_roster(self, lockpath):
+        lock = Lock(lockpath, exclusive=True, id=ID1).acquire()
+        lock._roster.path.write_text("{corrupt")
+        with pytest.raises(LockFailed):
+            lock.release()
+        assert not lock._lock.is_locked()
+
 
 @pytest.fixture()
 def rosterpath(tmpdir):
@@ -373,3 +385,41 @@ class TestLockRoster:
         roster.migrate_lock(SHARED, old_id, new_id)  # fix the lock
         assert roster.id == new_id
         assert roster.get(SHARED) == {new_id}
+
+    def test_corrupt_roster_raises(self, rosterpath):
+        rosterpath.write_text('{"shared": [["host", 1, 0]')  # truncated JSON
+        roster = LockRoster(rosterpath)
+        with pytest.raises(LockFailed):
+            roster.load()
+
+    def test_empty_zero_byte_roster_raises(self, rosterpath):
+        rosterpath.write_text("")  # 0-byte truncated file from crash
+        roster = LockRoster(rosterpath)
+        with pytest.raises(LockFailed):
+            roster.load()
+
+    def test_save_keeps_old_roster_on_write_error(self, rosterpath, monkeypatch):
+        roster = LockRoster(rosterpath, id=ID1)
+        roster.modify(SHARED, ADD)
+
+        def failing_dump(data, f):
+            f.write('{"shared": [')  # partial write
+            raise OSError("simulated disk full")
+
+        monkeypatch.setattr("borg.fslocking.json", SimpleNamespace(load=json.load, dump=failing_dump))
+        with pytest.raises(OSError):
+            roster.save({"shared": []})
+        assert roster.get(SHARED) == {ID1}  # old roster still intact
+        assert [p.name for p in rosterpath.parent.iterdir()] == [rosterpath.name]  # no temp file left behind
+
+    @pytest.mark.skipif("BORG_TESTS_IGNORE_MODES" in os.environ, reason="modes ignored")
+    @pytest.mark.skipif(is_win32, reason="POSIX umask/permissions only")
+    def test_save_respects_umask(self, rosterpath):
+        old_umask = os.umask(0o002)
+        try:
+            roster = LockRoster(rosterpath, id=ID1)
+            roster.modify(SHARED, ADD)
+        finally:
+            os.umask(old_umask)
+        mode = stat.S_IMODE(rosterpath.stat().st_mode)
+        assert mode == 0o664

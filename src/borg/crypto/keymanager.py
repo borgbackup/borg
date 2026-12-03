@@ -12,7 +12,7 @@ from ..item import EncryptedKey
 from ..logger import create_logger
 
 
-from .key import keyfile_format, keyfile_parse, is_keyfile, KeyfileInvalidError, KeyfileMismatchError
+from .key import keyfile_format, keyfile_parse, is_keyfile, KeyfileInvalidError, KeyfileMismatchError, FlexiKey
 from .key import RepoKeyNotFoundError, KeyBlobStorage, KEY_LOCATIONS, key_class_of, keyfile_name_for
 
 logger = create_logger()
@@ -160,17 +160,23 @@ class KeyManager:
         passphrase and damaged key material can not be told apart, both fail to unlock the borg key.
         """
         key = self.key_cls(self.repository)
+
+        def load(passphrase):
+            # call FlexiKey._load directly: with the authenticated_no_key workaround, the _load of the
+            # authenticated modes does not look at the key data at all, but we want to check the imported key.
+            return FlexiKey._load(key, self.keyblob, passphrase)
+
         passphrase = Passphrase.env_passphrase()
         if passphrase is not None:
-            if not key._load(self.keyblob, passphrase):
+            if not load(passphrase):
                 logger.warning("Could not unlock the borg key in %s: wrong passphrase or damaged key backup.", source)
                 Passphrase.display_debug_info(passphrase)
                 raise PassphraseWrong
-        elif not key._load(self.keyblob, Passphrase()):  # same as FlexiKey.detect: try an empty passphrase first
+        elif not load(Passphrase()):  # same as FlexiKey.detect: try an empty passphrase first
             prompt = "Enter passphrase for the borg key in %s: " % source
             for retry in range(3):
                 passphrase = Passphrase.getpass(prompt)
-                if key._load(self.keyblob, passphrase):
+                if load(passphrase):
                     break
                 Passphrase.display_debug_info(passphrase)
             else:

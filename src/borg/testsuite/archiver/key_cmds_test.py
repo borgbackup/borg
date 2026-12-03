@@ -361,11 +361,13 @@ def test_key_import_damaged_or_locked_key_keeps_existing_key(archivers, request,
     keys_before = cmd(archiver, "key", "list")
     keyfiles_before = sorted(os.listdir(archiver.keys_path))
 
-    # a well-formed borg key with damaged encrypted key material (the last bytes are in the envelope's data):
-    data = bytearray(binascii.a2b_base64(b64data))
-    data[-20] ^= 1
+    # a well-formed borg key with damaged encrypted key material (one bit flipped in the envelope's data):
+    envelope = msgpack.unpackb(binascii.a2b_base64(b64data))
+    damaged_data = bytearray(envelope["data"])
+    damaged_data[len(damaged_data) // 2] ^= 1
+    envelope["data"] = bytes(damaged_data)
     with open(damaged_file, "w") as fd:
-        fd.write(header + "\n" + binascii.b2a_base64(bytes(data)).decode())
+        fd.write(header + "\n" + binascii.b2a_base64(msgpack.packb(envelope)).decode())
     _import_expecting(archiver, PassphraseWrong, damaged_file, f"--key-location={key_location}")
 
     # an intact borg key, but the wrong passphrase:
@@ -376,6 +378,28 @@ def test_key_import_damaged_or_locked_key_keeps_existing_key(archivers, request,
     assert sorted(os.listdir(archiver.keys_path)) == keyfiles_before
     assert cmd(archiver, "key", "list") == keys_before
     cmd(archiver, "repo-list")
+
+
+def test_key_import_checks_key_with_authenticated_no_key_workaround(archivers, request, monkeypatch):
+    # the workaround fakes loading the borg key of the authenticated modes. key import must still check
+    # the imported key, a user who lost the borg key may have the workaround set while restoring it.
+    archiver = request.getfixturevalue(archivers)
+    if archiver.FORK_DEFAULT:
+        pytest.skip("the workaround flag can only be patched in-process")
+    export_file = archiver.output_path + "/exported"
+    corrupted_file = archiver.output_path + "/corrupted"
+    cmd(archiver, "repo-create", "--encryption=authenticated-sha256")
+    cmd(archiver, "key", "export", export_file)
+    with open(export_file) as fd:
+        header, b64data = fd.read().split("\n", 1)
+    with open(corrupted_file, "w") as fd:
+        envelope = msgpack.unpackb(binascii.a2b_base64(b64data))
+        envelope["data"] = bytes(len(envelope["data"]))  # well-formed, but the key material is gone
+        fd.write(header + "\n" + binascii.b2a_base64(msgpack.packb(envelope)).decode())
+    monkeypatch.setattr("borg.crypto.key.AUTHENTICATED_NO_KEY", True)
+    with pytest.raises(PassphraseWrong):
+        cmd(archiver, "key", "import", corrupted_file)
+    cmd(archiver, "key", "import", export_file)  # the intact borg key is still accepted
 
 
 def test_key_import_key_of_other_repository(archivers, request):

@@ -4,7 +4,8 @@ import pkgutil
 import textwrap
 from hashlib import sha256
 
-from ..constants import KEY_ALGORITHMS
+from ..constants import KEY_ALGORITHMS, ARGON2_SALT_BYTES
+from ..constants import ARGON2_MAX_TIME_COST, ARGON2_MAX_MEMORY_COST, ARGON2_MAX_PARALLELISM
 from ..helpers import Error, CommandError, yes, bin_to_hex, hex_to_bin, dash_open, get_keys_dir
 from ..helpers import get_limited_unpacker, msgpack
 from ..helpers.passphrase import Passphrase, PassphraseWrong, PasswordRetriesExceeded
@@ -14,6 +15,7 @@ from ..logger import create_logger
 
 from .key import keyfile_format, keyfile_parse, is_keyfile, KeyfileInvalidError, KeyfileMismatchError, FlexiKey
 from .key import RepoKeyNotFoundError, KeyBlobStorage, KEY_LOCATIONS, key_class_of, keyfile_name_for
+from .low_level import CryptoError
 
 logger = create_logger()
 
@@ -129,7 +131,14 @@ class KeyManager:
         This needs no passphrase: it checks the base64 encoding and the (unencrypted) EncryptedKey envelope
         around the encrypted key material. That catches truncated or garbled key backups before asking for
         a passphrase. Damage inside the encrypted key material is detected by unlock_keyblob.
+
+        The argon2 parameters and the salt are not authenticated, so they are checked here before argon2 uses
+        them: out of range values would make argon2 fail or allocate a huge amount of memory.
         """
+
+        def is_int(value, minimum, maximum):
+            return type(value) is int and minimum <= value <= maximum  # not a bool, not a float
+
         try:
             data = binascii.a2b_base64(self.keyblob)
             unpacker = get_limited_unpacker("key")
@@ -140,11 +149,14 @@ class KeyManager:
                 unpacker.tell() == len(data)  # nothing after the envelope
                 and envelope.version == 1
                 and envelope.algorithm == KEY_ALGORITHMS["argon2"]
-                and len(envelope.salt) > 0
+                and isinstance(envelope.salt, bytes)
+                and len(envelope.salt) == ARGON2_SALT_BYTES
+                and isinstance(envelope.data, bytes)
                 and len(envelope.data) > 0
-                and envelope.argon2_time_cost > 0
-                and envelope.argon2_memory_cost > 0
-                and envelope.argon2_parallelism > 0
+                and is_int(envelope.argon2_time_cost, 1, ARGON2_MAX_TIME_COST)
+                and is_int(envelope.argon2_parallelism, 1, ARGON2_MAX_PARALLELISM)
+                # argon2 needs at least 8 KiB of memory per lane:
+                and is_int(envelope.argon2_memory_cost, 8 * envelope.argon2_parallelism, ARGON2_MAX_MEMORY_COST)
                 and envelope.argon2_type in ("i", "d", "id")
             )
         except (ValueError, TypeError, AttributeError, AssertionError, msgpack.OutOfData, msgpack.UnpackException):
@@ -164,7 +176,12 @@ class KeyManager:
         def load(passphrase):
             # call FlexiKey._load directly: with the authenticated_no_key workaround, the _load of the
             # authenticated modes does not look at the key data at all, but we want to check the imported key.
-            return FlexiKey._load(key, self.keyblob, passphrase)
+            try:
+                return FlexiKey._load(key, self.keyblob, passphrase)
+            except (CryptoError, OverflowError) as e:
+                # check_keyblob should not let such a key through, but if argon2 or the cipher still refuse
+                # the key data, it is invalid key data, not a crash.
+                raise KeyfileInvalidError(self.repository._location.canonical_path(), source) from e
 
         passphrase = Passphrase.env_passphrase()
         if passphrase is not None:
@@ -333,11 +350,9 @@ class KeyManager:
                     continue
 
                 self.keyblob = "\n".join(textwrap.wrap(binascii.b2a_base64(result).decode("ascii"))) + "\n"
-                try:
-                    self.check_keyblob("(paper key)")
-                except KeyfileInvalidError:
-                    print("The typed key is not a valid borg key, retry or enter a blank line to abort.")
-                    continue
+                # the overall checksum matched, so the key was typed as printed on the paper backup and typing
+                # it again can not help: if it is not a valid borg key, the paper backup is broken.
+                self.check_keyblob("(paper key)")
                 self.unlock_keyblob("(paper key)")
                 self.store_keyblob(args)
                 break

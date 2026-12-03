@@ -247,6 +247,12 @@ PBKDF2_ITERATIONS = 100000
 # https://www.rfc-editor.org/rfc/rfc9106.html#section-4-6.2
 ARGON2_ARGS = {"time_cost": 3, "memory_cost": 2**16, "parallelism": 4, "type": "id"}
 ARGON2_SALT_BYTES = 16
+# upper limits for the argon2 parameters of a borg key that is imported (borg key import checks them
+# before using them). they are generous compared to ARGON2_ARGS, but keep a corrupted key backup from
+# making argon2 fail or allocate a huge amount of memory:
+ARGON2_MAX_TIME_COST = 2**6  # ARGON2_ARGS: 3
+ARGON2_MAX_MEMORY_COST = 2**20  # in KiB, so 1 GiB. ARGON2_ARGS: 2**16 KiB (64 MiB)
+ARGON2_MAX_PARALLELISM = 2**6  # ARGON2_ARGS: 4
 
 # Maps the CLI argument to our internal identifier for the format
 KEY_ALGORITHMS = {

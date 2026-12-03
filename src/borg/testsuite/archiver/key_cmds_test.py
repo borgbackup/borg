@@ -7,7 +7,8 @@ import pytest
 from ...crypto.key import store_hash
 from ...constants import *  # NOQA
 from ...constants import KeyBlobStorage
-from ...crypto.key import AESOCBKey, CHPOKey, Passphrase, is_keyfile, keyfile_parse
+from ...crypto.key import AESOCBKey, CHPOKey, FlexiKey, Passphrase, is_keyfile, keyfile_parse
+from ...crypto.low_level import CryptoError
 from ...crypto.key import KeyfileInvalidError, KeyfileMismatchError, RepoKeyNotFoundError
 from ...crypto.keymanager import RepoIdMismatch, NotABorgKeyFile
 from ...helpers import CommandError
@@ -319,12 +320,26 @@ def test_key_import_corrupted_keeps_existing_key(archivers, request, key_locatio
     keys_before = list_keys()
     keyfiles_before = sorted(os.listdir(archiver.keys_path))
 
+    envelope = msgpack.unpackb(binascii.a2b_base64(b64data))
+
+    def changed_envelope(**changes):
+        # a well-formed key envelope, but with values that argon2 must not get
+        return binascii.b2a_base64(msgpack.packb(dict(envelope, **changes))).decode()
+
     for corrupted_b64 in (
         "garbage\n",  # not base64
         b64data[: len(b64data) // 2] + "\n",  # truncated
         binascii.b2a_base64(os.urandom(300)).decode(),  # base64, but not a borg key
         binascii.b2a_base64(msgpack.packb({"version": 1})).decode(),  # incomplete key envelope
         binascii.b2a_base64(binascii.a2b_base64(b64data) + b"\x00").decode(),  # data after the key envelope
+        changed_envelope(argon2_memory_cost=2**40),  # does not fit in uint32
+        changed_envelope(argon2_memory_cost=envelope["argon2_memory_cost"] ^ 2**30),  # one bit flipped: 1 TiB
+        changed_envelope(argon2_memory_cost=8 * envelope["argon2_parallelism"] - 1),  # too small for the lanes
+        changed_envelope(argon2_parallelism=2**24 + 5),  # too many lanes
+        changed_envelope(argon2_time_cost=0),
+        changed_envelope(argon2_time_cost=True),  # not an int
+        changed_envelope(argon2_type="x"),
+        changed_envelope(salt=b"x"),  # salt too short
     ):
         with open(corrupted_file, "w") as fd:
             fd.write(header + "\n" + corrupted_b64)
@@ -400,6 +415,28 @@ def test_key_import_checks_key_with_authenticated_no_key_workaround(archivers, r
     with pytest.raises(PassphraseWrong):
         cmd(archiver, "key", "import", corrupted_file)
     cmd(archiver, "key", "import", export_file)  # the intact borg key is still accepted
+
+
+@pytest.mark.parametrize("error", [CryptoError, OverflowError])
+def test_key_import_maps_kdf_errors_to_invalid_key(archivers, request, monkeypatch, error):
+    # if argon2 still refuses a key that check_keyblob let through, key import fails cleanly with rc 40.
+    archiver = request.getfixturevalue(archivers)
+    if archiver.FORK_DEFAULT:
+        pytest.skip("argon2 can only be patched in-process")
+    export_file = archiver.output_path + "/exported"
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    cmd(archiver, "key", "export", export_file)
+    keys_before = cmd(archiver, "key", "list")
+
+    def failing_argon2(*args, **kwargs):
+        raise error("argon2 refused the parameters")
+
+    with monkeypatch.context() as m:
+        m.setattr(FlexiKey, "argon2", staticmethod(failing_argon2))
+        with pytest.raises(KeyfileInvalidError):
+            cmd(archiver, "key", "import", export_file)
+    assert cmd(archiver, "key", "list") == keys_before
+    cmd(archiver, "repo-list")
 
 
 def test_key_import_key_of_other_repository(archivers, request):
@@ -536,10 +573,9 @@ def test_key_import_paperkey(archivers, request):
     #         print(i.to_bytes(2, 'big'))
     #         break
 
-    # the typed input is correct in the end, but the key data in it is not a borg key, so it is not stored
-    # and borg asks again (the input ends there, which aborts the import):
-    output = cmd(archiver, "key", "import", "--paper", input=typed_input)
-    assert "The typed key is not a valid borg key" in output
+    # the typed input is correct in the end, but the key data on the paper backup is not a borg key: retyping
+    # it can not help (the overall checksum matched), so the import fails and nothing is stored:
+    _import_expecting(archiver, KeyfileInvalidError, "--paper", input=typed_input)
     with open(key_file) as fd:
         assert (
             fd.read()

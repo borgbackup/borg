@@ -100,6 +100,7 @@ else:  # pragma: win32 only
     from .base import on_different_mounts
     from .windows import SyncFile
     from .windows import set_times  # type: ignore[no-redef]
+    from .windows import sync_dir  # type: ignore[no-redef]
     from .windows import process_alive, local_pid_alive
     from .windows import getosusername
     from .windows import list_mounts  # type: ignore[no-redef]

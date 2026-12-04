@@ -11,6 +11,7 @@ from .base import MountEntry
 # Win32 API constants for CreateFileW
 GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
+FILE_WRITE_DATA = 0x00000002
 FILE_WRITE_ATTRIBUTES = 0x00000100
 FILE_SHARE_READ = 0x00000001
 FILE_SHARE_WRITE = 0x00000002
@@ -21,8 +22,11 @@ FILE_ATTRIBUTE_NORMAL = 0x80
 FILE_FLAG_WRITE_THROUGH = 0x80000000
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+ERROR_INVALID_FUNCTION = 1
 ERROR_ACCESS_DENIED = 5
+ERROR_NOT_SUPPORTED = 50
 ERROR_FILE_EXISTS = 80
+ERROR_INVALID_PARAMETER = 87
 
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -64,6 +68,9 @@ _OpenProcess.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.BOOL, ctypes.win
 _GetExitCodeProcess = _kernel32.GetExitCodeProcess
 _GetExitCodeProcess.restype = ctypes.wintypes.BOOL
 _GetExitCodeProcess.argtypes = [ctypes.wintypes.HANDLE, ctypes.POINTER(ctypes.wintypes.DWORD)]
+_FlushFileBuffers = _kernel32.FlushFileBuffers
+_FlushFileBuffers.restype = ctypes.wintypes.BOOL
+_FlushFileBuffers.argtypes = [ctypes.wintypes.HANDLE]
 
 INVALID_HANDLE_VALUE = ctypes.wintypes.HANDLE(-1).value
 
@@ -247,3 +254,37 @@ def list_mounts():
             continue  # e.g. a drive without media or a disconnected network drive
         entries.append(MountEntry(label.value, fsname.value, root.rstrip("\\")))
     return entries
+
+
+def sync_dir(path):
+    """Sync a directory to persistent storage on Windows using FlushFileBuffers.
+
+    Ignores ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER,
+    and ERROR_ACCESS_DENIED from FlushFileBuffers (e.g., as may be returned by
+    FAT/exFAT, SMB/Samba shares, or volume roots).
+    """
+    handle = _CreateFileW(
+        str(path),
+        FILE_WRITE_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS,
+        None,
+    )
+    if handle == INVALID_HANDLE_VALUE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not _FlushFileBuffers(handle):
+            err = ctypes.get_last_error()
+            # Some filesystems (FAT/exFAT, SMB/Samba shares, volume roots) reject directory
+            # buffer flushes with these codes; ERROR_ACCESS_DENIED is also ignored defensively.
+            if err not in (
+                ERROR_INVALID_FUNCTION,
+                ERROR_ACCESS_DENIED,
+                ERROR_NOT_SUPPORTED,
+                ERROR_INVALID_PARAMETER,
+            ):
+                raise ctypes.WinError(err)
+    finally:
+        _CloseHandle(handle)

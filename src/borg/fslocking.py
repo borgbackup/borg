@@ -8,6 +8,7 @@ from pathlib import Path
 from . import platform
 from .helpers import Error, ErrorWithTraceback
 from .logger import create_logger
+from .platform import SaveFile
 
 ADD, REMOVE, REMOVE2 = "add", "remove", "remove2"
 SHARED, EXCLUSIVE = "shared", "exclusive"
@@ -306,30 +307,37 @@ class LockRoster:
         try:
             with self.path.open() as f:
                 data = json.load(f)
+        except FileNotFoundError:
+            return {}
+        except ValueError as err:
+            # A corrupt or empty roster must not be treated as "no lockers", as that would
+            # allow an exclusive lock to be granted while readers are still active.
+            raise LockFailed(
+                str(self.path),
+                f"corrupt lock roster ({err}); if no borg process is using this borg 1.x repository, "
+                f"remove it or run 'borg break-lock' with borg 1.x",
+            ) from None
 
-            # Just nuke the stale locks early on load
-            if self.kill_stale_locks:
-                for key in (SHARED, EXCLUSIVE):
-                    try:
-                        entries = data[key]
-                    except KeyError:
-                        continue
-                    elements = set()
-                    for host, pid, thread in entries:
-                        if platform.process_alive(host, pid, thread):
-                            elements.add((host, pid, thread))
-                        else:
-                            logger.warning(
-                                "Removed stale %s roster lock for host %s pid %d thread %d.", key, host, pid, thread
-                            )
-                    data[key] = list(elements)
-        except (FileNotFoundError, ValueError):
-            # no or corrupt/empty roster file?
-            data = {}
+        # Just nuke the stale locks early on load
+        if self.kill_stale_locks:
+            for key in (SHARED, EXCLUSIVE):
+                try:
+                    entries = data[key]
+                except KeyError:
+                    continue
+                elements = set()
+                for host, pid, thread in entries:
+                    if platform.process_alive(host, pid, thread):
+                        elements.add((host, pid, thread))
+                    else:
+                        logger.warning(
+                            "Removed stale %s roster lock for host %s pid %d thread %d.", key, host, pid, thread
+                        )
+                data[key] = list(elements)
         return data
 
     def save(self, data):
-        with self.path.open("w") as f:
+        with SaveFile(self.path) as f:
             json.dump(data, f)
 
     def remove(self):
@@ -461,10 +469,12 @@ class Lock:
 
     def release(self):
         if self.is_exclusive:
-            self._roster.modify(EXCLUSIVE, REMOVE)
-            if self._roster.empty(EXCLUSIVE, SHARED):
-                self._roster.remove()
-            self._lock.release()
+            try:
+                self._roster.modify(EXCLUSIVE, REMOVE)
+                if self._roster.empty(EXCLUSIVE, SHARED):
+                    self._roster.remove()
+            finally:
+                self._lock.release()
         else:
             with self._lock:
                 self._roster.modify(SHARED, REMOVE)

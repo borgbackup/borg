@@ -406,6 +406,21 @@ def test_list_match_aid_ambiguous():
         la.list(match=[f"aid:{prefix}"])
 
 
+def test_list_match_aid_multiple():
+    from ..helpers.parseformat import bin_to_hex
+
+    i1 = _archiveinfo("a", _id(1))
+    i2 = _archiveinfo("b", _id(2))
+    la = _make_list_target([i1, i2])
+    p1 = bin_to_hex(_id(1))[:4]
+    p2 = bin_to_hex(_id(2))[:4]
+    assert la.list(match=[f"aid:{p1},{p2}"]) == [i1, i2]
+    with pytest.raises(CommandError, match=r"matched 0 archives"):
+        la.list(match=[f"aid:{p1},deadbeef"])
+    with pytest.raises(CommandError, match=r"precisely one"):
+        la.list(match=["aid:"])
+
+
 # ── get_one ───────────────────────────────────────────────────────────────────────
 
 

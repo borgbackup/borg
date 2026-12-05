@@ -69,3 +69,40 @@ def test_info_json_keyfile(archivers, request):
     info_repo = json.loads(cmd(archiver, "repo-info", "--json"))
     keyfile = info_repo["encryption"]["keyfile"]
     assert keyfile  # a (non-empty) path string to the local key file
+
+
+def test_info_stats_empty(archivers, request):
+    archiver = request.getfixturevalue(archivers)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+
+    info_default = json.loads(cmd(archiver, "repo-info", "--json"))
+    assert "stats" not in info_default
+
+    info_text = cmd(archiver, "repo-info", "--stats")
+    assert "Repository size: 0 B in 0 objects" in info_text
+
+    info_json = json.loads(cmd(archiver, "repo-info", "--stats", "--json"))
+    assert info_json["stats"] == {"repository_size": 0, "object_count": 0}
+
+
+def test_info_stats_with_data(archivers, request):
+    archiver = request.getfixturevalue(archivers)
+    create_regular_file(archiver.input_path, "file1", size=1024 * 80)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    cmd(archiver, "create", "test", "input")
+
+    info_text = cmd(archiver, "repo-info", "--stats")
+    info_json = json.loads(cmd(archiver, "repo-info", "--stats", "--json"))
+    stats = info_json["stats"]
+    assert stats["repository_size"] > 0
+    assert stats["object_count"] > 0
+
+    from ...helpers import format_file_size
+
+    expected_size = format_file_size(stats["repository_size"])
+    expected_label = "object" if stats["object_count"] == 1 else "objects"
+    assert f"Repository size: {expected_size} in {stats['object_count']} {expected_label}" in info_text
+
+    cmd(archiver, "compact")
+    info_json_after_compact = json.loads(cmd(archiver, "repo-info", "--stats", "--json"))
+    assert info_json_after_compact["stats"] == stats

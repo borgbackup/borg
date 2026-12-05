@@ -11,7 +11,6 @@ from typing import NamedTuple
 
 from ..helpers import safe_unlink
 from ..logger import create_logger
-from ..platformflags import is_win32
 
 logger = create_logger()
 
@@ -224,10 +223,6 @@ def set_times(path, *, atime_ns, mtime_ns, birthtime_ns=None, fd=None, follow_sy
 
 
 def sync_dir(path):
-    if is_win32:
-        # Opening directories is not supported on Windows.
-        # TODO: Do we need to handle this in some other way?
-        return
     fd = os.open(str(path), os.O_RDONLY)
     try:
         os.fsync(fd)

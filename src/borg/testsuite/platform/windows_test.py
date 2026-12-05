@@ -8,7 +8,7 @@ import pytest
 
 from .platform_test import skipif_not_win32
 from .. import are_symlinks_supported
-from ...platform import SyncFile, get_hostid, set_times
+from ...platform import SyncFile, get_hostid, set_times, sync_dir
 
 # Set module-level skips
 pytestmark = [skipif_not_win32]
@@ -76,8 +76,9 @@ def test_syncfile_uses_write_through(tmp_path, monkeypatch):
     with windows.SyncFile(path, binary=True) as sf:
         sf.write(b"write-through test")
 
-    assert len(calls) == 1
-    flags_attrs = calls[0][5]  # 6th arg: dwFlagsAndAttributes
+    file_calls = [c for c in calls if c[0] == str(path)]
+    assert len(file_calls) == 1
+    flags_attrs = file_calls[0][5]  # 6th arg: dwFlagsAndAttributes
     assert flags_attrs & windows.FILE_FLAG_WRITE_THROUGH
 
 
@@ -202,3 +203,62 @@ def test_process_alive_different_host_or_thread(monkeypatch):
     assert windows.process_alive(hostid + "-other", 999999, 0) is True
     assert windows.process_alive(hostid.split("@")[0], 999999, 0) is True
     assert windows.process_alive(hostid, 999999, 1) is True
+
+
+def test_sync_dir_basic(tmp_path, monkeypatch):
+    """Integration: sync_dir calls FlushFileBuffers and succeeds on a real directory."""
+    from ...platform import windows
+
+    results = []
+    original = windows._FlushFileBuffers
+
+    def mock_flush(handle):
+        res = original(handle)
+        results.append(res)
+        return res
+
+    monkeypatch.setattr(windows, "_FlushFileBuffers", mock_flush)
+    sync_dir(tmp_path)
+    assert results and all(results)
+
+
+def test_sync_dir_nonexistent(tmp_path):
+    """sync_dir raises OSError if the directory does not exist."""
+    with pytest.raises(OSError):
+        sync_dir(tmp_path / "nonexistent")
+
+
+@pytest.mark.parametrize("err_code", [1, 5, 50, 87])
+def test_sync_dir_unsupported_fs_ignored(tmp_path, monkeypatch, err_code):
+    """sync_dir ignores unsupported-flush error codes from FlushFileBuffers and closes handle."""
+    from ...platform import windows
+
+    closed = []
+    monkeypatch.setattr(windows, "_CreateFileW", lambda *args: 1234)
+    monkeypatch.setattr(windows, "_CloseHandle", lambda h: closed.append(h) or 1)
+
+    def fail_flush(handle):
+        ctypes.set_last_error(err_code)
+        return 0
+
+    monkeypatch.setattr(windows, "_FlushFileBuffers", fail_flush)
+    sync_dir(tmp_path)
+    assert closed == [1234]
+
+
+def test_sync_dir_flush_error_raises_and_closes_handle(tmp_path, monkeypatch):
+    """sync_dir raises OSError on genuine I/O errors from FlushFileBuffers and still closes handle."""
+    from ...platform import windows
+
+    closed = []
+    monkeypatch.setattr(windows, "_CreateFileW", lambda *args: 5678)
+    monkeypatch.setattr(windows, "_CloseHandle", lambda h: closed.append(h) or 1)
+
+    def fail_flush(handle):
+        ctypes.set_last_error(1117)  # ERROR_IO_DEVICE
+        return 0
+
+    monkeypatch.setattr(windows, "_FlushFileBuffers", fail_flush)
+    with pytest.raises(OSError):
+        sync_dir(tmp_path)
+    assert closed == [5678]

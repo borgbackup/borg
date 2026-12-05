@@ -1,4 +1,6 @@
 import hashlib
+import json
+import logging
 import os
 import shutil
 import signal
@@ -25,7 +27,7 @@ from ..helpers import yes, TRUISH, FALSISH, DEFAULTISH
 from ..helpers import sig_int, signal_handler
 from ..helpers import StableDict, int_to_bigint, bigint_to_int, bin_to_hex
 from ..helpers import parse_timestamp, ChunkIteratorFileWrapper, ChunkerParams
-from ..helpers import ProgressIndicatorPercent, ProgressIndicatorEndless
+from ..helpers import ProgressIndicatorPercent, ProgressIndicatorEndless, ProgressIndicatorMessage
 from ..helpers import swidth_slice
 from ..helpers import ellipsis_truncate
 from ..helpers import chunkit
@@ -1035,6 +1037,23 @@ def test_progress_percentage_quiet(capfd):
     pi.finish()
     out, err = capfd.readouterr()
     assert err == ''
+
+
+def test_progress_json_while_another_indicator_is_alive(capfd, monkeypatch):
+    borg_logger = logging.getLogger('borg')
+    monkeypatch.setattr(borg_logger, 'json', True, raising=False)
+    monkeypatch.setattr(borg_logger, 'formatter', logging.Formatter(), raising=False)
+    outer = ProgressIndicatorPercent(10, step=10, start=0, msg="%3.0f%%", msgid='outer')
+    outer.logger.setLevel('INFO')
+    inner = ProgressIndicatorMessage(msgid='inner')
+    inner.output('working')
+    inner.finish()
+    out, err = capfd.readouterr()
+    lines = [json.loads(line) for line in err.splitlines()]
+    assert [(line['type'], line['msgid'], line['finished']) for line in lines] == [
+        ('progress_message', 'inner', False), ('progress_message', 'inner', True)]
+    assert lines[0]['message'] == 'working'
+    del inner, outer
 
 
 def test_progress_endless(capfd):

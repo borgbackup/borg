@@ -125,6 +125,64 @@ def filter_archives_by_date(archives, older=None, newer=None, oldest=None, newes
     return archives
 
 
+def _compile_archive_predicate(pattern, match_end):
+    """Build a predicate matching an ArchiveInfo for a single non-aid pattern."""
+    if pattern.startswith("tags:"):
+        wanted_tags = {tag for tag in pattern.removeprefix("tags:").split(",") if tag}  # remove empty tags
+        return lambda x: set(x.tags) >= wanted_tags
+    if pattern.startswith("user:"):
+        wanted_user = pattern.removeprefix("user:")
+        return lambda x: x.user == wanted_user
+    if pattern.startswith("host:"):
+        wanted_host = pattern.removeprefix("host:")
+        return lambda x: x.host == wanted_host
+    if pattern.startswith("date:"):
+        wanted_date = pattern.removeprefix("date:")
+        try:
+            date_matches = compile_date_pattern(wanted_date)
+        except DatePatternError as exc:
+            raise CommandError(f"Invalid date pattern: {pattern} ({exc})")
+        return lambda x: date_matches(x.ts)
+    name_pattern = pattern.removeprefix("name:")  # accept optional name: prefix
+    regex = re.compile(get_regex_from_pattern(name_pattern) + match_end)
+    return lambda x: regex.match(x.name) is not None
+
+
+def filter_archives_by_patterns(archive_infos, match_patterns, match_end, *, exclude_patterns=None):
+    """Filter *archive_infos* by inclusion (*match_patterns*, ANDed) and exclusion (*exclude_patterns*, ORed)."""
+    if match_patterns:
+        if isinstance(match_patterns, str):
+            match_patterns = [match_patterns]
+        assert isinstance(match_patterns, list), f"match_pattern is a {type(match_patterns)}"
+        for match in match_patterns:
+            if match.startswith("aid:"):  # do a match on the archive ID (prefix)
+                wanted_id = match.removeprefix("aid:")
+                archive_infos = [x for x in archive_infos if bin_to_hex(x.id).startswith(wanted_id)]
+                if len(archive_infos) != 1:
+                    raise CommandError("archive ID based match needs to match precisely one archive ID")
+            else:
+                predicate = _compile_archive_predicate(match, match_end)
+                archive_infos = [x for x in archive_infos if predicate(x)]
+    if exclude_patterns:
+        if isinstance(exclude_patterns, str):
+            exclude_patterns = [exclude_patterns]
+        assert isinstance(exclude_patterns, list), f"exclude_pattern is a {type(exclude_patterns)}"
+        excluded_indices = set()
+        for exclude in exclude_patterns:
+            if exclude.startswith("aid:"):  # exclude archives matching archive ID prefix
+                wanted_id = exclude.removeprefix("aid:")
+                matches = [idx for idx, x in enumerate(archive_infos) if bin_to_hex(x.id).startswith(wanted_id)]
+                if len(matches) > 1:
+                    raise CommandError("archive ID based exclude must not match multiple archive IDs")
+                excluded_indices.update(matches)
+            else:
+                predicate = _compile_archive_predicate(exclude, match_end)
+                excluded_indices.update(idx for idx, x in enumerate(archive_infos) if predicate(x))
+        if excluded_indices:
+            archive_infos = [x for idx, x in enumerate(archive_infos) if idx not in excluded_indices]
+    return archive_infos
+
+
 @runtime_checkable
 class ArchivesInterface(Protocol):  # pragma: no cover
     """
@@ -156,6 +214,7 @@ class ArchivesInterface(Protocol):  # pragma: no cover
         self,
         *,
         match=None,
+        exclude=None,
         match_end=r"\Z",
         sort_by=(),
         reverse=False,
@@ -168,7 +227,7 @@ class ArchivesInterface(Protocol):  # pragma: no cover
         deleted=False,
     ): ...
     def list_considering(self, args, *, reverse=False): ...
-    def get_one(self, match, *, match_end=r"\Z", deleted=False): ...
+    def get_one(self, match, *, exclude=None, match_end=r"\Z", deleted=False): ...
 
 
 class Archives:
@@ -272,39 +331,9 @@ class Archives:
                 metadata=archive_item,
             )
 
-    def _matching_info_tuples(self, match_patterns, match_end, *, deleted=False):
+    def _matching_info_tuples(self, match_patterns, match_end, *, exclude_patterns=None, deleted=False):
         archive_infos = list(self._info_tuples(deleted=deleted))
-        if match_patterns:
-            assert isinstance(match_patterns, list), f"match_pattern is a {type(match_patterns)}"
-            for match in match_patterns:
-                if match.startswith("aid:"):  # do a match on the archive ID (prefix)
-                    wanted_id = match.removeprefix("aid:")
-                    archive_infos = [x for x in archive_infos if bin_to_hex(x.id).startswith(wanted_id)]
-                    if len(archive_infos) != 1:
-                        raise CommandError("archive ID based match needs to match precisely one archive ID")
-                elif match.startswith("tags:"):
-                    wanted_tags = match.removeprefix("tags:")
-                    wanted_tags = [tag for tag in wanted_tags.split(",") if tag]  # remove empty tags
-                    archive_infos = [x for x in archive_infos if set(x.tags) >= set(wanted_tags)]
-                elif match.startswith("user:"):
-                    wanted_user = match.removeprefix("user:")
-                    archive_infos = [x for x in archive_infos if x.user == wanted_user]
-                elif match.startswith("host:"):
-                    wanted_host = match.removeprefix("host:")
-                    archive_infos = [x for x in archive_infos if x.host == wanted_host]
-                elif match.startswith("date:"):
-                    wanted_date = match.removeprefix("date:")
-                    try:
-                        date_matches = compile_date_pattern(wanted_date)
-                    except DatePatternError as exc:
-                        raise CommandError(f"Invalid date pattern: {match} ({exc})")
-                    archive_infos = [x for x in archive_infos if date_matches(x.ts)]
-                else:  #  do a match on the name
-                    match = match.removeprefix("name:")  # accept optional name: prefix
-                    regex = get_regex_from_pattern(match)
-                    regex = re.compile(regex + match_end)
-                    archive_infos = [x for x in archive_infos if regex.match(x.name) is not None]
-        return archive_infos
+        return filter_archives_by_patterns(archive_infos, match_patterns, match_end, exclude_patterns=exclude_patterns)
 
     def count(self):
         # return the count of archives in the repo
@@ -423,6 +452,7 @@ class Archives:
         self,
         *,
         match=None,
+        exclude=None,
         match_end=r"\Z",
         sort_by=(),
         reverse=False,
@@ -437,7 +467,8 @@ class Archives:
         """
         Return list of ArchiveInfo instances according to the parameters.
 
-        First match *match* (considering *match_end*), then filter by timestamp considering *older* and *newer*.
+        First match *match* (considering *match_end*) and exclude *exclude*.
+        Then filter by timestamp considering *older* and *newer*.
         Second, follow with a filter considering *oldest* and *newest*, then sort by the given *sort_by* argument.
 
         Apply *first* and *last* filters, and then possibly *reverse* the list.
@@ -454,7 +485,7 @@ class Archives:
         if isinstance(sort_by, (str, bytes)):
             raise TypeError("sort_by must be a sequence of str")
 
-        archive_infos = self._matching_info_tuples(match, match_end, deleted=deleted)
+        archive_infos = self._matching_info_tuples(match, match_end, exclude_patterns=exclude, deleted=deleted)
 
         if any([oldest, newest, older, newer]):
             archive_infos = filter_archives_by_date(
@@ -483,6 +514,7 @@ class Archives:
             sort_by=args.sort_by.split(","),
             reverse=reverse,
             match=args.match_archives,
+            exclude=getattr(args, "exclude_archives", None),
             first=getattr(args, "first", None),
             last=getattr(args, "last", None),
             older=getattr(args, "older", None),
@@ -492,10 +524,14 @@ class Archives:
             deleted=getattr(args, "deleted", False),
         )
 
-    def get_one(self, match, *, match_end=r"\Z", deleted=False):
+    def get_one(self, match, *, exclude=None, match_end=r"\Z", deleted=False):
         """get exactly one archive matching <match>"""
         assert match is not None
-        archive_infos = self._matching_info_tuples(match, match_end, deleted=deleted)
+        if isinstance(match, str):
+            match = [match]
+        if isinstance(exclude, str):
+            exclude = [exclude]
+        archive_infos = self._matching_info_tuples(match, match_end, exclude_patterns=exclude, deleted=deleted)
         if len(archive_infos) != 1:
             raise CommandError(f"{match} needed to match precisely one archive, but matched {len(archive_infos)}.")
         return archive_infos[0]

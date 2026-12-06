@@ -14,7 +14,12 @@ Please see https://www.borgbackup.org/ for free and paid support and service opt
 Security
 --------
 
-In case you discover a security issue, please use this contact for reporting it
+In case you discover a security issue, please report it on Github via a new
+draft security advisory:
+
+https://github.com/borgbackup/borg/security/advisories
+
+Only in case Github does not work for you, use this contact for reporting it
 privately and please, if possible, use encrypted email:
 
 Thomas Waldmann <tw@waldmann-edv.de>

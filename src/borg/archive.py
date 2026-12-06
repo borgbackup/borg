@@ -252,6 +252,13 @@ class StatOrigAtime:
         return getattr(self._st, name)
 
 
+def stop_after_checkpoint(chunks):
+    for chunk in chunks:
+        yield chunk
+        if sig_int and sig_int.action_done():
+            raise Error('Got Ctrl-C / SIGINT.')
+
+
 def stat_update_check(st_old, st_curr):
     """
     This checks for race conditions between the first filename-based stat()
@@ -1619,7 +1626,8 @@ class FilesystemObjectProcessors:
             gid=gid, group=group,
             mtime=t, atime=t, ctime=t,
         )
-        self.process_file_chunks(item, cache, self.stats, self.show_progress, backup_io_iter(self.chunker.chunkify(fd)))
+        self.process_file_chunks(item, cache, self.stats, self.show_progress,
+                                 stop_after_checkpoint(backup_io_iter(self.chunker.chunkify(fd))))
         item.get_size(memorize=True)
         self.stats.nfiles += 1
         item.hardlink_master = False
@@ -1679,7 +1687,8 @@ class FilesystemObjectProcessors:
                         # BackupOSError docstring). In 1.4 the transactional repository still rolls the
                         # partial transaction back, so this is not data loss here, but the misclassified
                         # warning and pointless read-retries are wrong regardless.
-                        self.process_file_chunks(item, cache, self.stats, self.show_progress, backup_io_iter(self.chunker.chunkify(None, fd)))
+                        self.process_file_chunks(item, cache, self.stats, self.show_progress,
+                                                 stop_after_checkpoint(backup_io_iter(self.chunker.chunkify(None, fd))))
                         if is_win32:
                             changed_while_backup = False  # TODO
                         else:

@@ -1,6 +1,7 @@
 import json
 
 from ...constants import *  # NOQA
+from ...helpers import format_file_size
 from . import cmd, create_regular_file, generate_archiver_tests, RK_ENCRYPTION, KF_ENCRYPTION, KF_LOCATION
 from . import set_empty_passphrase
 
@@ -96,8 +97,6 @@ def test_info_stats_with_data(archivers, request):
     stats = info_json["stats"]
     assert stats["repository_size"] > 0
     assert stats["object_count"] > 0
-
-    from ...helpers import format_file_size
 
     expected_size = format_file_size(stats["repository_size"])
     expected_label = "object" if stats["object_count"] == 1 else "objects"

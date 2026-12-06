@@ -53,7 +53,8 @@ class RepoInfoMixIn:
                     defaults[name] += " (built-in)"
 
             output = (
-                textwrap.dedent("""
+                textwrap.dedent(
+                    """
             Repository ID: {id}
             Location: {location}
             Repository version: {version}
@@ -61,7 +62,8 @@ class RepoInfoMixIn:
             Security directory: {security_dir}
             Default compression: {compression}
             Default chunker params: {chunker_params}
-            """)
+            """
+                )
                 .strip()
                 .format(
                     id=bin_to_hex(repository.id),
@@ -88,16 +90,19 @@ class RepoInfoMixIn:
     def build_parser_repo_info(self, subparsers, common_parser, mid_common_parser):
         from ._common import process_epilog
 
-        repo_info_epilog = process_epilog("""
+        repo_info_epilog = process_epilog(
+            """
         This command displays detailed information about the repository.
 
         When ``--stats`` is given, it reads the repository chunk index (under a
         shared lock) to report the total size and count of indexed objects.
-        Note that unindexed bytes in pack files from deleted or replaced archives
-        are not included and are only reclaimed by ``borg compact``. On remote
-        repositories, computing ``--stats`` requires downloading and merging the
-        repository index, which can add noticeable latency.
-        """)
+        Objects only referenced by deleted archives remain in the chunk index
+        and are counted until ``borg compact`` runs. Pack file overhead and
+        bytes of superseded objects that are no longer indexed are not counted.
+        On remote repositories, computing ``--stats`` requires downloading and
+        merging the repository index, which can add noticeable latency.
+        """
+        )
         subparser = ArgumentParser(
             parents=[common_parser], description=self.do_repo_info.__doc__, epilog=repo_info_epilog
         )

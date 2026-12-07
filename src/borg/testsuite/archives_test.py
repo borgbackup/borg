@@ -675,6 +675,8 @@ def test_list_match_and_exclude_combined():
     # match prod-* on server, exclude username bob and exclude *web*
     result = ar.list(match=["sh:prod-*", "host:server"], exclude=["user:bob", "sh:*web*"])
     assert result == [i1]
+    # Single-string match and exclude are also accepted.
+    assert ar.list(match="sh:prod-db-*", exclude="user:bob") == [i1]
 
 
 def test_get_one_exact_match():

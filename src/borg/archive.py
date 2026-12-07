@@ -2540,6 +2540,7 @@ class ArchiveChecker:
         if not sig_int:
             self.rebuild_archives(
                 match=match,
+                exclude=exclude,
                 first=first,
                 last=last,
                 sort_by=sort_by,
@@ -2897,6 +2898,7 @@ class ArchiveChecker:
         last=0,
         sort_by="",
         match=None,
+        exclude=None,
         older=None,
         newer=None,
         oldest=None,

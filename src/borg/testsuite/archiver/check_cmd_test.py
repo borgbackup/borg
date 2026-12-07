@@ -118,6 +118,10 @@ def test_check_usage(archivers, request):
     output = cmd(archiver, "check", "-v", "--archives-only", "--match-archives=archive2", exit_code=0)
     assert "archive1" not in output
 
+    output = cmd(archiver, "check", "-v", "--archives-only", "--exclude-archives=archive1", exit_code=0)
+    assert "archive1" not in output
+    assert "archive2" in output
+
     output = cmd(archiver, "check", "-v", "--archives-only", "--first=1", exit_code=0)
     assert "archive1" in output
     assert "archive2" not in output

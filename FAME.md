@@ -1,11 +1,11 @@
 # Contributors
 
-379 people have contributed to Borg, with 11,678 commits in total.
+380 people have contributed to Borg, with 11,694 commits in total.
 Thanks to everyone who helped!
 
 ![Contributors by commit count](FAME.svg)
 
-Generated on 2026-11-30 by `scripts/fame.py`, which computes the statistics with
+Generated on 2026-12-07 by `scripts/fame.py`, which computes the statistics with
 [git-fame](https://github.com/casperdcl/git-fame), from the `master` branch
 only - commits that exist solely on other branches or in unmerged pull requests
 are not counted.
@@ -21,17 +21,17 @@ show up there, so the number understates early contributions.  Generated files
 
 | Contributor | Commits | Lines | Files |
 |:---|---:|---:|---:|
-| Thomas Waldmann | 7,931 | 108,446 | 534 |
-| Marian Beermann | 1,140 | 7,534 | 156 |
+| Thomas Waldmann | 7,932 | 108,440 | 534 |
+| Marian Beermann | 1,140 | 7,523 | 156 |
 | Jonas Borgström | 560 | 941 | 38 |
-| Mrityunjay Raj | 319 | 15,825 | 117 |
+| Mrityunjay Raj | 319 | 15,823 | 117 |
 | Antoine Beaupré | 285 | 437 | 33 |
+| dependabot[bot] | 74 | 48 | 14 |
 | Andrey Bienkowski | 72 | 200 | 16 |
-| dependabot[bot] | 72 | 48 | 14 |
 | Ted Lawson | 71 | 4,357 | 39 |
 | Thalian | 63 | 560 | 28 |
 | Martin Hostettler | 46 | 2,558 | 9 |
-| Milkey Mouse | 42 | 239 | 12 |
+| Milkey Mouse | 42 | 237 | 12 |
 | Dan Christensen | 40 | 5 | 2 |
 | Rayyan Ansari | 34 | 88 | 12 |
 | Abdel-Rahman | 30 | 2 | 2 |
@@ -40,15 +40,15 @@ show up there, so the number understates early contributions.  Generated files
 | anarcat | 24 | 33 | 4 |
 | Hugo Wallenburg | 23 | 1,101 | 11 |
 | Michael Hanselmann | 22 | 71 | 3 |
-| ThomasWaldmann | 18 | 182 | 1 |
+| ThomasWaldmann | 19 | 184 | 1 |
 | Björn Ketelaars | 17 | 28 | 4 |
 | SanskritFritz | 17 | 0 | 0 |
 | Lee Bousfield | 14 | 157 | 9 |
 | Alan Jenkins | 14 | 35 | 2 |
 | Daniel Rudolf | 13 | 213 | 14 |
 | Robin Schneider | 13 | 18 | 8 |
-| Elmar Hoffmann | 12 | 90 | 6 |
-| Jürg Rast | 12 | 57 | 11 |
+| Elmar Hoffmann | 12 | 89 | 6 |
+| Jürg Rast | 12 | 53 | 10 |
 | Ronny Pfannschmidt | 12 | 20 | 4 |
 | mh4ckt3mh4ckt1c4s | 11 | 0 | 0 |
 | Teemu Toivanen | 10 | 14 | 2 |
@@ -62,6 +62,7 @@ show up there, so the number understates early contributions.  Generated files
 | Per Guth | 9 | 1 | 1 |
 | Jakob Schnitzer | 8 | 35 | 1 |
 | Josh Soref | 8 | 2 | 2 |
+| TW | 8 | 0 | 0 |
 | Gianfranco Costamagna | 7 | 8 | 5 |
 | Frank Sachsenheim | 7 | 2 | 1 |
 | Hartmut Goebel | 7 | 0 | 0 |
@@ -71,6 +72,7 @@ show up there, so the number understates early contributions.  Generated files
 | Alf Mikula | 6 | 19 | 1 |
 | Felix Schwarz | 6 | 4 | 2 |
 | Alexander-N | 6 | 0 | 0 |
+| Aniket Underiya | 5 | 263 | 6 |
 | Paul D | 5 | 174 | 40 |
 | Simon Frei | 5 | 124 | 3 |
 | Dominik Stadler | 5 | 75 | 1 |
@@ -107,10 +109,10 @@ show up there, so the number understates early contributions.  Generated files
 | eoli3n | 3 | 22 | 1 |
 | Will | 3 | 21 | 4 |
 | Andrea Gelmini | 3 | 16 | 12 |
-| Oleg Drokin | 3 | 16 | 1 |
 | kmq | 3 | 14 | 1 |
 | jungle-boogie | 3 | 13 | 1 |
 | Helmut Grohne | 3 | 11 | 1 |
+| Oleg Drokin | 3 | 11 | 1 |
 | Stephen | 3 | 9 | 2 |
 | Dmitry Astapov | 3 | 8 | 1 |
 | Gregor Kleen | 3 | 8 | 3 |
@@ -200,9 +202,9 @@ show up there, so the number understates early contributions.  Generated files
 | ebabcock93 | 1 | 84 | 1 |
 | Rohan salunke | 1 | 62 | 8 |
 | Xiaocheng Song | 1 | 59 | 4 |
-| ANIKET UNDERIYA | 1 | 46 | 2 |
 | mrityunjay | 1 | 40 | 5 |
 | borkd | 1 | 37 | 1 |
+| ANIKET UNDERIYA | 1 | 36 | 2 |
 | James Vasile | 1 | 36 | 1 |
 | Mike Mason | 1 | 36 | 3 |
 | Stanley Shen | 1 | 30 | 2 |
@@ -251,7 +253,6 @@ show up there, so the number understates early contributions.  Generated files
 | vhadzhiev | 1 | 2 | 1 |
 | Abhijeet | 1 | 1 | 1 |
 | Andreas Vögele | 1 | 1 | 1 |
-| Aniket Underiya | 1 | 1 | 1 |
 | Ceesjan Luiten | 1 | 1 | 1 |
 | Christian Paul | 1 | 1 | 1 |
 | Coenraad Loubser | 1 | 1 | 1 |

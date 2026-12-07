@@ -586,3 +586,117 @@ class TestUnreadableLock:
         assert [info.name for info in lockstore.list("locks")] == [key]  # no lock of ours left behind
         Lock(lockstore, id=ID1).break_lock()
         assert list(lockstore.list("locks")) == []
+
+
+class RecordingSpinner:
+    """Stands in for ProgressIndicatorSpinner, records instances and lifecycle calls."""
+
+    instances: list = []
+
+    def __init__(self, message, msgid=None):
+        self.message = message
+        self.msgid = msgid
+        self.shown = 0
+        self.finished = 0
+        self.instances.append(self)
+
+    def show(self):
+        assert not self.finished
+        self.shown += 1
+
+    def finish(self):
+        self.finished += 1
+
+
+@pytest.fixture()
+def spinners(monkeypatch):
+    monkeypatch.setattr(RecordingSpinner, "instances", [])
+    monkeypatch.setattr(storelocking, "ProgressIndicatorSpinner", RecordingSpinner)
+    return RecordingSpinner.instances
+
+
+def test_acquire_uncontended_no_spinner(lockstore, spinners):
+    with Lock(lockstore, exclusive=True, id=ID1):
+        pass
+    assert spinners == []
+
+
+def test_acquire_timeout_zero_no_spinner(lockstore, spinners):
+    with Lock(lockstore, exclusive=True, id=ID1):
+        with pytest.raises(LockTimeout):
+            Lock(lockstore, exclusive=False, id=ID2, timeout=0).acquire()
+    assert spinners == []
+
+
+def test_acquire_contended_shows_and_finishes_spinner_on_timeout(lockstore, monkeypatch, spinners):
+    sleeps = []
+    now = 0.0
+
+    def fake_sleep(dt):
+        nonlocal now
+        sleeps.append(dt)
+        now += dt
+
+    monkeypatch.setattr(storelocking.time, "sleep", fake_sleep)
+    monkeypatch.setattr(storelocking.time, "monotonic", lambda: now)
+    monkeypatch.setattr(storelocking, "get_progress_dt", lambda: 0.2)
+
+    with Lock(lockstore, exclusive=True, id=ID1):
+        sleeps.clear()
+        now = 0.0
+        blocked = Lock(lockstore, exclusive=False, id=ID2, timeout=0.5)
+        blocked.retry_delay_min = blocked.retry_delay_max = 0.5
+        with pytest.raises(LockTimeout):
+            blocked.acquire()
+
+    assert sleeps == [pytest.approx(0.2), pytest.approx(0.2), pytest.approx(0.1)]
+    [spinner] = spinners
+    assert (spinner.message, spinner.msgid) == ("Waiting for the lock", "lock.acquire")
+    assert spinner.shown == 3
+    assert spinner.finished == 1
+
+
+def test_acquire_exclusive_waits_on_shared_lock_spinner_on_success(lockstore, monkeypatch, spinners):
+    shared = Lock(lockstore, exclusive=False, id=ID1).acquire()
+    orig_find = storelocking.Lock._find_locks
+    calls = 0
+
+    def find_then_release(self, *, only_exclusive=False, only_mine=False):
+        nonlocal calls
+        if self.id == ID2 and not only_exclusive and not only_mine:
+            calls += 1
+            if calls == 2:
+                shared.release()
+        return orig_find(self, only_exclusive=only_exclusive, only_mine=only_mine)
+
+    monkeypatch.setattr(storelocking.Lock, "_find_locks", find_then_release)
+    monkeypatch.setattr(storelocking.time, "sleep", lambda _: None)
+
+    exclusive = Lock(lockstore, exclusive=True, id=ID2, timeout=1.0).acquire()
+    exclusive.release()
+
+    [spinner] = spinners
+    assert (spinner.message, spinner.msgid) == ("Waiting for the lock", "lock.acquire")
+    assert spinner.shown == 1
+    assert spinner.finished == 1
+
+
+def test_acquire_zero_retry_delay_spinner(lockstore, monkeypatch, spinners):
+    now = 0.0
+
+    def adv_monotonic():
+        nonlocal now
+        val = now
+        now += 0.1
+        return val
+
+    monkeypatch.setattr(storelocking.time, "monotonic", adv_monotonic)
+    with Lock(lockstore, exclusive=True, id=ID1):
+        blocked = Lock(lockstore, exclusive=False, id=ID2, timeout=0.15)
+        blocked.retry_delay_min = blocked.retry_delay_max = 0.0
+        with pytest.raises(LockTimeout):
+            blocked.acquire()
+
+    [spinner] = spinners
+    assert spinner.shown == 1
+    assert spinner.finished == 1

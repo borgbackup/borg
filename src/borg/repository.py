@@ -27,7 +27,7 @@ from .helpers import bin_to_hex, hex_to_bin
 from .helpers import get_cache_dir
 from .helpers import replace_placeholders
 from .helpers import sig_int
-from .helpers import ProgressIndicatorPercent
+from .helpers import ProgressIndicatorPercent, ProgressIndicatorSpinner
 from .helpers import msgpack
 from .helpers.lrucache import LRUCache
 from .storelocking import Lock
@@ -41,6 +41,9 @@ logger = create_logger(__name__)
 # crypto.key.store_hash(). borgstore names the packs it writes for us (defrag) and verifies objects
 # (hash) with the store hash, which it knows by STORE_HASH_NAME.
 _valid_object_name = re.compile(r"[0-9a-f]{64}").fullmatch
+
+# how long a store.list() call may take before showing a spinner (avoids noise on fast local listings).
+LIST_SPINNER_DELAY = 0.2
 
 # how much of a pack PackReader reads at once when searching for the next object header.
 RESYNC_WINDOW_SIZE = 1024 * 1024
@@ -1682,10 +1685,7 @@ class Repository:
             return ok
 
         def store_list(namespace):
-            try:
-                return list(self.store.list(namespace))
-            except StoreObjectNotFound:
-                return []  # namespace does not exist
+            return self._list_store_namespace(namespace)
 
         partial = bool(max_duration)
         assert not (repair and partial)
@@ -2874,12 +2874,27 @@ class Repository:
         if self.lock is not None:
             self.lock.migrate_lock(old_id, new_id)
 
-    def store_list(self, name, *, deleted=False):
-        self._lock_refresh()
+    def _list_store_namespace(self, name, **kwargs):
+        started = time.monotonic()
+        pi = None
+        items = []
         try:
-            return list(self.store.list(name, deleted=deleted))
+            for info in self.store.list(name, **kwargs):
+                if pi is None and time.monotonic() - started >= LIST_SPINNER_DELAY:
+                    pi = ProgressIndicatorSpinner(f"Listing {name}", msgid="repository.store_list")
+                if pi is not None:
+                    pi.show()
+                items.append(info)
         except StoreObjectNotFound:
             return []
+        finally:
+            if pi is not None:
+                pi.finish()
+        return items
+
+    def store_list(self, name, *, deleted=False):
+        self._lock_refresh()
+        return self._list_store_namespace(name, deleted=deleted)
 
     def store_load(self, name, *, size=None, offset=0):
         self._lock_refresh()

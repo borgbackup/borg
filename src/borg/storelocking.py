@@ -110,6 +110,7 @@ from . import platform
 from .constants import MAX_MUTUAL_CLOCK_SKEW
 from .crypto.key import store_hash
 from .helpers import Error, ErrorWithTraceback, IntegrityError, format_timedelta
+from .helpers import ProgressIndicatorSpinner, get_progress_dt
 from .logger import create_logger
 
 logger = create_logger(__name__)
@@ -542,63 +543,84 @@ class Lock:
         logger.debug(f"LOCK-ACQUIRE: trying to acquire a lock. exclusive: {self.is_exclusive}.")
         started = time.monotonic()
         blocking_locks = []  # the foreign lock(s) that most recently kept us from acquiring
-        # try at least once, even with timeout 0 or if a try already used up the timeout.
-        while True:
-            exclusive_locks = self._find_locks(only_exclusive=True)
-            if all(lock.get("maybe_stale") for lock in exclusive_locks):
-                # there are no exclusive locks (or only ones that look stale, but whose staleness
-                # could not be confirmed in the store's clock domain yet, see _is_stale_lock -
-                # creating our lock below gives the next listing a store time reference, so they
-                # get either confirmed (and deleted) or vetoed there). create our lock.
-                key = self._create_lock(exclusive=self.is_exclusive, update_last_refresh=True)
-                # obviously we have a race condition here: other client(s) might have created exclusive
-                # lock(s) at the same time in parallel. thus we have to check again.
-                time.sleep(
-                    self.race_recheck_delay
-                )  # give other clients time to notice our exclusive lock, stop creating theirs
+        pi = None
+
+        def wait_with_spinner(delay):
+            nonlocal pi
+            if pi is None:
+                pi = ProgressIndicatorSpinner("Waiting for the lock", msgid="lock.acquire")
+            slice_dt = get_progress_dt()
+            remaining = delay
+            if remaining <= 0:
+                pi.show()
+                return
+            while remaining > 0:
+                pi.show()
+                step = min(remaining, slice_dt)
+                time.sleep(step)
+                remaining -= step
+
+        try:
+            # try at least once, even with timeout 0 or if a try already used up the timeout.
+            while True:
                 exclusive_locks = self._find_locks(only_exclusive=True)
-                if self.is_exclusive:
-                    if len(exclusive_locks) == 1 and exclusive_locks[0]["key"] == key:
-                        logger.debug("LOCK-ACQUIRE: we are the only exclusive lock!")
-                        # check the other locks at least once before looking at the timeout.
-                        while True:
-                            locks = self._find_locks(only_exclusive=False)
-                            if len(locks) == 1 and locks[0]["key"] == key:
-                                logger.debug("LOCK-ACQUIRE: success! no non-exclusive locks are left!")
-                                return self
-                            blocking_locks = [lock for lock in locks if lock["key"] != key]
-                            if time.monotonic() - started >= self.timeout:
-                                break
-                            self._log_blocking_locks(blocking_locks)
-                            time.sleep(self.other_locks_go_away_delay)
-                        logger.debug("LOCK-ACQUIRE: timeout while waiting for non-exclusive locks to go away.")
-                        # we won't get the exclusive lock, so do not leave our lock behind:
-                        # it would needlessly block other clients until it expired as stale.
-                        self._delete_lock(key, ignore_not_found=True, update_last_refresh=True)
-                        break  # timeout
-                    else:
-                        logger.debug("LOCK-ACQUIRE: someone else also created an exclusive lock, deleting ours.")
-                        blocking_locks = [lock for lock in exclusive_locks if lock["key"] != key]
-                        self._delete_lock(key, ignore_not_found=True, update_last_refresh=True)
-                else:  # not is_exclusive
-                    if len(exclusive_locks) == 0:
-                        logger.debug("LOCK-ACQUIRE: success! no exclusive locks detected.")
-                        # We don't care for other non-exclusive locks.
-                        return self
-                    else:
-                        logger.debug("LOCK-ACQUIRE: exclusive locks detected, deleting our shared lock.")
-                        blocking_locks = [lock for lock in exclusive_locks if lock["key"] != key]
-                        self._delete_lock(key, ignore_not_found=True, update_last_refresh=True)
-            else:
-                # there is at least one exclusive lock we can not consider stale - it blocks us.
-                blocking_locks = exclusive_locks
-            if time.monotonic() - started >= self.timeout:
-                break
-            self._log_blocking_locks(blocking_locks)
-            # wait a random bit before retrying
-            time.sleep(
-                self.retry_delay_min + (self.retry_delay_max - self.retry_delay_min) * random.random()  # nosec B311
-            )
+                if all(lock.get("maybe_stale") for lock in exclusive_locks):
+                    # there are no exclusive locks (or only ones that look stale, but whose staleness
+                    # could not be confirmed in the store's clock domain yet, see _is_stale_lock -
+                    # creating our lock below gives the next listing a store time reference, so they
+                    # get either confirmed (and deleted) or vetoed there). create our lock.
+                    key = self._create_lock(exclusive=self.is_exclusive, update_last_refresh=True)
+                    # obviously we have a race condition here: other client(s) might have created exclusive
+                    # lock(s) at the same time in parallel. thus we have to check again.
+                    time.sleep(
+                        self.race_recheck_delay
+                    )  # give other clients time to notice our exclusive lock, stop creating theirs
+                    exclusive_locks = self._find_locks(only_exclusive=True)
+                    if self.is_exclusive:
+                        if len(exclusive_locks) == 1 and exclusive_locks[0]["key"] == key:
+                            logger.debug("LOCK-ACQUIRE: we are the only exclusive lock!")
+                            # check the other locks at least once before looking at the timeout.
+                            while True:
+                                locks = self._find_locks(only_exclusive=False)
+                                if len(locks) == 1 and locks[0]["key"] == key:
+                                    logger.debug("LOCK-ACQUIRE: success! no non-exclusive locks are left!")
+                                    return self
+                                blocking_locks = [lock for lock in locks if lock["key"] != key]
+                                if time.monotonic() - started >= self.timeout:
+                                    break
+                                self._log_blocking_locks(blocking_locks)
+                                wait_with_spinner(self.other_locks_go_away_delay)
+                            logger.debug("LOCK-ACQUIRE: timeout while waiting for non-exclusive locks to go away.")
+                            # we won't get the exclusive lock, so do not leave our lock behind:
+                            # it would needlessly block other clients until it expired as stale.
+                            self._delete_lock(key, ignore_not_found=True, update_last_refresh=True)
+                            break  # timeout
+                        else:
+                            logger.debug("LOCK-ACQUIRE: someone else also created an exclusive lock, deleting ours.")
+                            blocking_locks = [lock for lock in exclusive_locks if lock["key"] != key]
+                            self._delete_lock(key, ignore_not_found=True, update_last_refresh=True)
+                    else:  # not is_exclusive
+                        if len(exclusive_locks) == 0:
+                            logger.debug("LOCK-ACQUIRE: success! no exclusive locks detected.")
+                            # We don't care for other non-exclusive locks.
+                            return self
+                        else:
+                            logger.debug("LOCK-ACQUIRE: exclusive locks detected, deleting our shared lock.")
+                            blocking_locks = [lock for lock in exclusive_locks if lock["key"] != key]
+                            self._delete_lock(key, ignore_not_found=True, update_last_refresh=True)
+                else:
+                    # there is at least one exclusive lock we can not consider stale - it blocks us.
+                    blocking_locks = exclusive_locks
+                if time.monotonic() - started >= self.timeout:
+                    break
+                self._log_blocking_locks(blocking_locks)
+                # wait a random bit before retrying
+                wait_with_spinner(
+                    self.retry_delay_min + (self.retry_delay_max - self.retry_delay_min) * random.random()  # nosec B311
+                )
+        finally:
+            if pi is not None:
+                pi.finish()
         logger.debug("LOCK-ACQUIRE: timeout while trying to acquire a lock.")
         raise LockTimeout(self.repository, f"Repository is locked by: {format_locks(blocking_locks)}.")
 

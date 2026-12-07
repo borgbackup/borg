@@ -1055,7 +1055,13 @@ Operations
       Used by :ref:`borg_extract` and :ref:`borg_export-tar`. *info* is one string element,
       the name of the path currently extracted.
     - extract.permissions
+    - lock.acquire
+
+      Waiting for a repository lock held by another client.
     - prune
+    - repository.store_list
+
+      Listing objects in a repository store namespace (e.g. archives, index, packs).
 
 Prompts
     BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK

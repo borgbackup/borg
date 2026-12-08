@@ -8,7 +8,7 @@ import pytest
 
 from .platform_test import skipif_not_win32
 from .. import are_symlinks_supported
-from ...platform import SyncFile, get_hostid, set_times, sync_dir
+from ...platform import SyncFile, get_hostid, set_times, sync_dir, local_pid_alive
 
 # Set module-level skips
 pytestmark = [skipif_not_win32]
@@ -262,3 +262,21 @@ def test_sync_dir_flush_error_raises_and_closes_handle(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         sync_dir(tmp_path)
     assert closed == [5678]
+
+
+def test_local_pid_alive():
+    """local_pid_alive returns True for the current process and False for a non-existent PID."""
+    assert local_pid_alive(os.getpid()) is True
+    assert local_pid_alive(999999) is False
+
+
+def test_local_pid_alive_access_denied(monkeypatch):
+    """local_pid_alive treats ERROR_ACCESS_DENIED as alive."""
+    from ...platform import windows
+
+    def fake_open_process(access, inherit, pid):
+        ctypes.set_last_error(windows.ERROR_ACCESS_DENIED)
+        return None
+
+    monkeypatch.setattr(windows, "_OpenProcess", fake_open_process)
+    assert local_pid_alive(4) is True

@@ -353,6 +353,13 @@ chunker_params
     The chunker params the commands use if no chunker params are given: the repository default (see
     :ref:`borg_repo-create` ``--chunker-params``), else the built-in default
 
+When ``--stats`` is passed, it also emits a *stats* key with an object containing:
+
+repository_size
+    Total size in bytes of indexed objects in the repository
+object_count
+    Number of indexed objects in the repository
+
 .. highlight: json
 
 Example ``borg repo-info --json`` output::

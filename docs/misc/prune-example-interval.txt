@@ -137,6 +137,10 @@ The `--keep-monthly 6m` window starts on 2025-12-04 at 16:00.
 The archive from 2025-12-31 falls within this window and is kept by
 `--keep-monthly`.
 
+As a result, there are no true yearly candidates. In the absence of a better
+candidate, `--keep-yearly 2` only matches the oldest archive, 2025-11-15,
+to preserve rolling backup semantics.
+
 Since interval rules define time windows rather than competing for a fixed
 number of slots, their interplay is simpler than count-based rules. An archive
 is kept by an interval rule as long as it falls within the specified window;
@@ -144,6 +148,4 @@ the next rule simply considers whatever remains.
 
 Intervals and counts can be mixed freely. Archives already kept by earlier
 rules do not count again toward a count-based rule. Here, `--keep-monthly`
-keeps 2025-12-31, so it does not fill a `--keep-yearly` slot. The yearly
-rule keeps 2025-11-15 as the oldest remaining archive to preserve rolling
-backup semantics.
+keeps 2025-12-31, so it does not fill a `--keep-yearly` slot.

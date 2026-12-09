@@ -482,11 +482,13 @@ class PruneMixIn:
         schemes, where the earliest backup in a retention window should survive until
         the next tier's interval naturally replaces it.
 
-        Retention rules may overlap. For example,
-        ``--keep-daily 30d --keep-weekly 7d`` is allowed. The weekly rule does
-        not keep additional archives because the daily rule already covers
-        its time window. The order of flags on the command line does not
-        change the order in which the rules are applied.
+        When using interval-based pruning with multiple ``--keep-*`` options, be aware
+        of potentially overlapping retention rules. For example, the retention policy
+        ``--keep-daily 30d --keep-weekly 7d`` is valid. However, the weekly rule does
+        not retain any additional archives because the daily rule already covers the
+        entire time window. As a result, the weekly rule is effectively useless. The
+        order of the options on the command line does not affect the order in which
+        the rules are applied.
 
 
         A practical approach for recurring backups is to use rules

@@ -7,22 +7,19 @@ Used by ``borg transfer --from-borg1``.
 This module can be removed entirely when Borg 1.x support is dropped.
 """
 
-import re
 from datetime import datetime
 from operator import attrgetter
 
 from ..constants import *  # NOQA
 from ..helpers.errors import CommandError, Error
-from ..helpers.parseformat import bin_to_hex
-from ..helpers.time import parse_timestamp, compile_date_pattern, DatePatternError
+from ..helpers.time import parse_timestamp
 from ..item import ArchiveItem
-from ..patterns import get_regex_from_pattern
 
-# ArchiveInfo and filter_archives_by_date are imported from ..manifest below.
+# ArchiveInfo, filter_archives_by_date, and filter_archives_by_patterns are imported from ..manifest below.
 # These module-level imports are safe because legacy/archives.py is only ever
 # imported from inside Manifest.__init__ — by that point manifest.py is fully
 # loaded and present in sys.modules.
-from ..manifest import ArchiveInfo, filter_archives_by_date
+from ..manifest import ArchiveInfo, filter_archives_by_date, filter_archives_by_patterns
 
 
 class LegacyArchives:
@@ -99,39 +96,9 @@ class LegacyArchives:
                 host=info["hostname"],
             )
 
-    def _matching_info_tuples(self, match_patterns, match_end, *, deleted=False):
+    def _matching_info_tuples(self, match_patterns, match_end, *, exclude_patterns=None, deleted=False):
         archive_infos = list(self._info_tuples(deleted=deleted))
-        if match_patterns:
-            assert isinstance(match_patterns, list), f"match_pattern is a {type(match_patterns)}"
-            for match in match_patterns:
-                if match.startswith("aid:"):
-                    wanted_id = match.removeprefix("aid:")
-                    archive_infos = [x for x in archive_infos if bin_to_hex(x.id).startswith(wanted_id)]
-                    if len(archive_infos) != 1:
-                        raise CommandError("archive ID based match needs to match precisely one archive ID")
-                elif match.startswith("tags:"):
-                    wanted_tags = match.removeprefix("tags:")
-                    wanted_tags = [tag for tag in wanted_tags.split(",") if tag]
-                    archive_infos = [x for x in archive_infos if set(x.tags) >= set(wanted_tags)]
-                elif match.startswith("user:"):
-                    wanted_user = match.removeprefix("user:")
-                    archive_infos = [x for x in archive_infos if x.user == wanted_user]
-                elif match.startswith("host:"):
-                    wanted_host = match.removeprefix("host:")
-                    archive_infos = [x for x in archive_infos if x.host == wanted_host]
-                elif match.startswith("date:"):
-                    wanted_date = match.removeprefix("date:")
-                    try:
-                        date_matches = compile_date_pattern(wanted_date)
-                    except DatePatternError as exc:
-                        raise CommandError(f"Invalid date pattern: {match} ({exc})")
-                    archive_infos = [x for x in archive_infos if date_matches(x.ts)]
-                else:
-                    match = match.removeprefix("name:")
-                    regex = get_regex_from_pattern(match)
-                    regex = re.compile(regex + match_end)
-                    archive_infos = [x for x in archive_infos if regex.match(x.name) is not None]
-        return archive_infos
+        return filter_archives_by_patterns(archive_infos, match_patterns, match_end, exclude_patterns=exclude_patterns)
 
     def count(self):
         return len(self._archives)
@@ -207,6 +174,7 @@ class LegacyArchives:
         self,
         *,
         match=None,
+        exclude=None,
         match_end=r"\Z",
         sort_by=(),
         reverse=False,
@@ -225,7 +193,7 @@ class LegacyArchives:
         if isinstance(sort_by, (str, bytes)):
             raise TypeError("sort_by must be a sequence of str")
 
-        archive_infos = self._matching_info_tuples(match, match_end, deleted=deleted)
+        archive_infos = self._matching_info_tuples(match, match_end, exclude_patterns=exclude, deleted=deleted)
 
         if any([oldest, newest, older, newer]):
             archive_infos = filter_archives_by_date(
@@ -251,6 +219,7 @@ class LegacyArchives:
         return self.list(
             sort_by=args.sort_by.split(","),
             match=args.match_archives,
+            exclude=getattr(args, "exclude_archives", None),
             first=getattr(args, "first", None),
             last=getattr(args, "last", None),
             older=getattr(args, "older", None),
@@ -260,10 +229,10 @@ class LegacyArchives:
             deleted=getattr(args, "deleted", False),
         )
 
-    def get_one(self, match, *, match_end=r"\Z", deleted=False):
+    def get_one(self, match, *, exclude=None, match_end=r"\Z", deleted=False):
         """Get exactly one archive matching <match>."""
         assert match is not None
-        archive_infos = self._matching_info_tuples(match, match_end, deleted=deleted)
+        archive_infos = self._matching_info_tuples(match, match_end, exclude_patterns=exclude, deleted=deleted)
         if len(archive_infos) != 1:
             raise CommandError(f"{match} needed to match precisely one archive, but matched {len(archive_infos)}.")
         return archive_infos[0]

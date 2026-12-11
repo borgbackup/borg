@@ -118,6 +118,10 @@ def test_check_usage(archivers, request):
     output = cmd(archiver, "check", "-v", "--archives-only", "--match-archives=archive2", exit_code=0)
     assert "archive1" not in output
 
+    output = cmd(archiver, "check", "-v", "--archives-only", "--exclude-archives=archive1", exit_code=0)
+    assert "archive1" not in output
+    assert "archive2" in output
+
     output = cmd(archiver, "check", "-v", "--archives-only", "--first=1", exit_code=0)
     assert "archive1" in output
     assert "archive2" not in output
@@ -906,6 +910,18 @@ def test_check_format_repository_only(archivers, request, monkeypatch):
     # only the option contradicts, a set env var must not make the repository check fail:
     monkeypatch.setenv("BORG_CHECK_FORMAT", "{archive}|env")
     cmd(archiver, "check", "--repository-only", exit_code=0)
+
+
+def test_check_exclude_archives_repository_only(archivers, request):
+    archiver = request.getfixturevalue(archivers)
+    check_cmd_setup(archiver)
+    if archiver.FORK_DEFAULT:
+        expected_ec = CommandError().exit_code
+        output = cmd(archiver, "check", "--repository-only", "--exclude-archives", "test", exit_code=expected_ec)
+        assert "--repository-only contradicts" in output
+    else:
+        with pytest.raises(CommandError, match="--repository-only contradicts"):
+            cmd(archiver, "check", "--repository-only", "--exclude-archives", "test")
 
 
 def test_check_format_invalid_format_string(archivers, request):

@@ -120,6 +120,24 @@ class XXH64FileHashingWrapper(FileHashingWrapper):
     FACTORY = XXH64
 
 
+class NoOpFileHashingWrapper(FileLikeWrapper):
+    """Pass-through wrapper used when reading without integrity digests to avoid hashing overhead."""
+
+    ALGORITHM = None
+
+    def __init__(self, backing_fd, write, *, pure_hash: bool = False):
+        super().__init__(backing_fd)
+
+    def hexdigest(self):
+        return ""
+
+    def update(self, data: bytes):
+        pass
+
+    def hash_length(self, seek_to_end=False):
+        pass
+
+
 SUPPORTED_ALGORITHMS = {
     SHA256FileHashingWrapper.ALGORITHM: SHA256FileHashingWrapper,
     XXH64FileHashingWrapper.ALGORITHM: XXH64FileHashingWrapper,
@@ -148,13 +166,14 @@ class IntegrityCheckedFile(FileLikeWrapper):
             if algorithm_and_digests:
                 algorithm, self.digests = algorithm_and_digests
                 hash_cls = SUPPORTED_ALGORITHMS[algorithm]
-
-            # TODO: When we're reading but don't have any digests, i.e. no integrity file existed,
-            # TODO: then we could just short-circuit.
+            else:
+                # Short-circuit when reading without digests (e.g., no integrity file or unknown algorithm).
+                hash_cls = NoOpFileHashingWrapper
 
         self.hasher = hash_cls(backing_fd=self.file_fd, write=write)
         super().__init__(self.hasher)
-        self.hash_filename(filename)
+        if self.writing or self.digests:
+            self.hash_filename(filename)
 
     def load_integrity_data(self, path, integrity_data):
         if integrity_data is not None:

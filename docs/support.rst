@@ -9,6 +9,23 @@ Support and Services
 Please see https://www.borgbackup.org/ for free and paid support and service options.
 
 
+Talks and event invitations
+---------------------------
+
+If you would like to invite a Borg speaker to your event, please open an
+issue in the `GitHub issue tracker <https://github.com/borgbackup/borg/issues>`_
+with the date and location, the proposed topic and format (for example a
+20 or 40 minute talk or a workshop), the call for papers link and deadline,
+and any information on travel or accommodation funding.
+
+Opening an issue does not commit a speaker. A maintainer or contributor
+still has to agree to give the talk and submit a proposal.
+
+For example, issue #10531 is an invitation to speak at the first Belgium
+Proxmox Community Day in Ghent on 3 February 2027. No speaker has been
+confirmed for that event in this repository.
+
+
 .. _security-contact:
 
 Security

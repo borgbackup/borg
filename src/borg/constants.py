@@ -247,6 +247,15 @@ PBKDF2_ITERATIONS = 100000
 # https://www.rfc-editor.org/rfc/rfc9106.html#section-4-6.2
 ARGON2_ARGS = {"time_cost": 3, "memory_cost": 2**16, "parallelism": 4, "type": "id"}
 ARGON2_SALT_BYTES = 16
+# limits for the argon2 parameters of a borg key that is imported (borg key import checks them before
+# using them, a corrupted key backup must not make argon2 fail or allocate a huge amount of memory).
+# RFC 9106, section 3.1: 1 <= parallelism <= 2**24-1 and 8 * parallelism <= memory_cost (KiB).
+# RFC 9106, section 4: the largest recommended setting uses 2**21 KiB (2 GiB), ARGON2_ARGS is its second
+# recommended setting. the RFC allows up to 2**32-1 passes, the time cost limit here is not from the RFC,
+# it only keeps a corrupted time cost from making key import run (practically) forever.
+ARGON2_MAX_TIME_COST = 2**6  # ARGON2_ARGS: 3
+ARGON2_MAX_MEMORY_COST = 2**21  # in KiB, so 2 GiB. ARGON2_ARGS: 2**16 KiB (64 MiB)
+ARGON2_MAX_PARALLELISM = 2**24 - 1  # ARGON2_ARGS: 4
 
 # Maps the CLI argument to our internal identifier for the format
 KEY_ALGORITHMS = {

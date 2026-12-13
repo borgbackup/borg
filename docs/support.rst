@@ -12,6 +12,9 @@ Please see https://www.borgbackup.org/ for free and paid support and service opt
 Talks and event invitations
 ---------------------------
 
+We document talks and event invitations to coordinate speaker outreach and
+track speaking opportunities for the Borg project.
+
 If you would like to invite a Borg speaker to your event, please open an
 issue in the `GitHub issue tracker <https://github.com/borgbackup/borg/issues>`_
 with the date and location, the proposed topic and format (for example a

@@ -21,10 +21,6 @@ and any information on travel or accommodation funding.
 Opening an issue does not commit a speaker. A maintainer or contributor
 still has to agree to give the talk and submit a proposal.
 
-For example, issue #10531 is an invitation to speak at the first Belgium
-Proxmox Community Day in Ghent on 3 February 2027. No speaker has been
-confirmed for that event in this repository.
-
 
 .. _security-contact:
 

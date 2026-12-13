@@ -59,7 +59,10 @@ Details about sshd usage: `sshd(8) <https://www.openbsd.org/cgi-bin/man.cgi/Open
 SSH Configuration
 ~~~~~~~~~~~~~~~~~
 
-``borg serve``'s pipes (``stdin``/``stdout``/``stderr``) are connected to the ``sshd`` process on the server side. In the event that the SSH connection between ``borg serve`` and the client is disconnected or stuck abnormally (for example, due to a network outage), it can take a long time for ``sshd`` to notice the client is disconnected. In the meantime, ``sshd`` continues running, and as a result so does the ``borg serve`` process holding the lock on the repository. This can cause subsequent ``borg`` operations on the remote repository to fail with the error: ``Failed to create/acquire the lock``.
+``borg serve``'s pipes (``stdin``/``stdout``/``stderr``) are connected to the ``sshd`` process on the server side. In the event that the SSH connection between ``borg serve`` and the client is disconnected or stuck abnormally (for example, due to a network outage or a suspended client machine), it can take a long time until either side notices it:
+
+- On the client side, ``ssh`` and the ``borg`` client process using it may hang for a long time. ``borg serve`` does not hold a repository lock: the lock is an object in the repository, created and regularly refreshed by the ``borg`` client. A hanging client stays the lock owner, so other ``borg`` commands accessing the repository fail with the error ``Failed to create/acquire the lock`` (after waiting for ``--lock-wait`` seconds). A lock that was not refreshed for 30 minutes is considered stale and the next ``borg`` command that needs the lock removes it, so a hanging client blocks the repository for at most that long.
+- On the server side, ``sshd`` and ``borg serve`` keep running until ``sshd`` notices that the client is gone.
 
 To avoid this, it is recommended to perform the following additional SSH configuration:
 
@@ -72,7 +75,7 @@ Either in the client-side ``~/.ssh/config`` file or in the client's ``/etc/ssh/s
 
 Replacing ``backupserver`` with the hostname, FQDN or IP address of the borg server.
 
-This will cause the client to send a keepalive to the server every 10 seconds. If 30 consecutive keepalives are sent without a response (a time of 300 seconds), the SSH client process will be terminated, causing the borg process to terminate gracefully.
+This will cause the client to send a keepalive to the server every 10 seconds. If 30 consecutive keepalives are sent without a response (a time of 300 seconds), the SSH client process will be terminated, causing the borg process to terminate gracefully. As the connection is gone, it can not delete its lock from the repository then, but the next ``borg`` command run on the same client machine removes it immediately, because the process owning the lock is not alive anymore. ``borg`` commands run on other machines remove it once it is stale (see above).
 
 In the server-side ``sshd`` configuration file (typically ``/etc/ssh/sshd_config``):
 ::
@@ -80,9 +83,7 @@ In the server-side ``sshd`` configuration file (typically ``/etc/ssh/sshd_config
     ClientAliveInterval 10
     ClientAliveCountMax 30
 
-This will cause the server to send a keepalive to the client every 10 seconds. If 30 consecutive keepalives are sent without a response (a time of 300 seconds), the server's sshd process will be terminated, causing the ``borg serve`` process to terminate gracefully and release the lock on the repository.
-
-If you then run borg commands with ``--lock-wait 600``, this gives sufficient time for the borg serve processes to terminate after the SSH connection is torn down after the 300 second wait for the keepalives to fail.
+This will cause the server to send a keepalive to the client every 10 seconds. If 30 consecutive keepalives are sent without a response (a time of 300 seconds), the server's sshd process will be terminated, causing the ``borg serve`` process to terminate gracefully, so no orphaned ``borg serve`` processes are left behind on the server.
 
 You may, of course, modify the timeout values demonstrated above to values that suit your environment and use case.
 

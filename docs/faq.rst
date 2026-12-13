@@ -913,8 +913,8 @@ occur during a local backup:
 - Since Borg does not send data all the time, the connection may get closed, leading
   to errors like "connection closed by remote".
 - On the other hand, network issues may lead to a dysfunctional connection
-  that is only detected after some time by the server, leading to stale ``borg serve``
-  processes and locked repositories.
+  that is only detected after some time, leading to hanging ``borg`` clients (which keep
+  the repository locked until their lock becomes stale) and orphaned ``borg serve`` processes.
 
 To fix such problems, please apply these :ref:`SSH settings <ssh_configuration>` so that
 keep-alive requests are sent regularly.

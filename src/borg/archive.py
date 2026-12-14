@@ -2423,6 +2423,7 @@ class ArchiveChecker:
         repair=False,
         find_lost_archives=False,
         match=None,
+        exclude=None,
         sort_by="",
         first=0,
         last=0,
@@ -2439,6 +2440,7 @@ class ArchiveChecker:
         :param find_lost_archives: create archive directory entries that are missing
         :param first/last/sort_by: only check this number of first/last archives ordered by sort_by
         :param match: only check archives matching this pattern
+        :param exclude: exclude archives matching this pattern
         :param older/newer: only check archives older/newer than timedelta from now
         :param oldest/newest: only check archives older/newer than timedelta from oldest/newest archive timestamp
         :param verify_data: integrity verification of data referenced by archives
@@ -2462,7 +2464,7 @@ class ArchiveChecker:
             logger.error("Checking legacy repositories is not supported.")
             return False
         logger.info("Starting archive consistency check...")
-        self.check_all = not any((first, last, match, older, newer, oldest, newest))
+        self.check_all = not any((first, last, match, exclude, older, newer, oldest, newest))
         self.repair = repair
         self.verifying_data = verify_data
         self.format = format
@@ -2539,6 +2541,7 @@ class ArchiveChecker:
         if not sig_int:
             self.rebuild_archives(
                 match=match,
+                exclude=exclude,
                 first=first,
                 last=last,
                 sort_by=sort_by,
@@ -2896,6 +2899,7 @@ class ArchiveChecker:
         last=0,
         sort_by="",
         match=None,
+        exclude=None,
         older=None,
         newer=None,
         oldest=None,
@@ -3114,10 +3118,11 @@ class ArchiveChecker:
                 )
 
         sort_by = sort_by.split(",")
-        if any((first, last, match, older, newer, newest, oldest)):
+        if any((first, last, match, exclude, older, newer, newest, oldest)):
             archive_infos = self.manifest.archives.list(
                 sort_by=sort_by,
                 match=match,
+                exclude=exclude,
                 first=first,
                 last=last,
                 oldest=oldest,
@@ -3125,8 +3130,15 @@ class ArchiveChecker:
                 older=older,
                 newer=newer,
             )
-            if match and not archive_infos:
-                logger.warning("--match-archives %s does not match any archives", match)
+            if (match or exclude) and not archive_infos:
+                if match and exclude:
+                    logger.warning(
+                        "--match-archives %s with --exclude-archives %s does not select any archives", match, exclude
+                    )
+                elif match:
+                    logger.warning("--match-archives %s does not match any archives", match)
+                else:
+                    logger.warning("--exclude-archives %s excludes all archives", exclude)
             if first and len(archive_infos) < first:
                 logger.warning("--first %d archives: only found %d archives", first, len(archive_infos))
             if last and len(archive_infos) < last:

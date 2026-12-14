@@ -17,6 +17,7 @@ class TagMixIn:
         modifying = args.set_tags is not None or args.clear_tags or args.add_tags or args.remove_tags
         # any explicitly given archive filter counts as a deliberate selection;
         # all these args are falsy when not given (--first / --last are PositiveInt, defaulting to None).
+        # --exclude-archives alone does not count: excluding one archive must not imply modifying all others.
         any_filters_given = any(
             (args.name, args.match_archives, args.first, args.last, args.oldest, args.newest, args.older, args.newer)
         )
@@ -24,7 +25,7 @@ class TagMixIn:
             raise CommandError("Aborting: if you really want to change the tags of all archives, please use -a 'sh:*'.")
 
         if args.name:
-            archive_infos = [manifest.archives.get_one(archive_match_patterns(args))]
+            archive_infos = [manifest.archives.get_one(archive_match_patterns(args), exclude=args.exclude_archives)]
         else:
             archive_infos = manifest.archives.list_considering(args)
 

@@ -215,6 +215,7 @@ Other changes:
 - read item metadata chunks with gather_many (big speedup), #10054
 - index: show a spinner or percentage while loading / rebuilding it, #10082
 - create --progress: load the chunk index before the archive progress starts, #10082
+- locking, repository: show a spinner while waiting for a lock or listing a slow store namespace, #10082
 - ProgressIndicatorPercent: honor BORG_PROGRESS_FPS
 - ellipsis_truncate: pad a truncated string to the full width
 - export-tar/import-tar: exact ns timestamps in PAX headers

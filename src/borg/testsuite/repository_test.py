@@ -4463,3 +4463,84 @@ def test_check_repair_repo_only_ignores_max_age_with_a_fragment_failing_authenti
         assert "packs/" + bin_to_hex(pack_id) in hashed_keys
         assert name not in {info.name for info in repository.store_list("index")}
         assert repository.check(repair=False) is True
+
+
+class _RecordingSpinner:
+    instances: list = []
+
+    def __init__(self, message, msgid=None):
+        self.message = message
+        self.msgid = msgid
+        self.shown = 0
+        self.finished = 0
+        self.instances.append(self)
+
+    def show(self):
+        assert not self.finished
+        self.shown += 1
+
+    def finish(self):
+        self.finished += 1
+
+
+@pytest.fixture
+def repo_spinners(monkeypatch):
+    monkeypatch.setattr(_RecordingSpinner, "instances", [])
+    monkeypatch.setattr(repository_module, "ProgressIndicatorSpinner", _RecordingSpinner)
+    return _RecordingSpinner.instances
+
+
+def test_store_list_fast_no_spinner(tmp_path, repo_spinners):
+    repo_objs = plain_repo_objs()
+    location = os.fspath(tmp_path / "repo")
+    create_repo_with_real_packs(location, repo_objs)
+    with Repository(location, exclusive=False) as repository:
+        packs = repository.store_list("packs")
+        assert len(packs) == 1
+    assert repo_spinners == []
+
+
+def test_store_list_slow_shows_and_finishes_spinner(tmp_path, monkeypatch, repo_spinners):
+    repo_objs = plain_repo_objs()
+    location = os.fspath(tmp_path / "repo")
+    create_repo_with_real_packs(location, repo_objs)
+    monkeypatch.setattr(repository_module, "LIST_SPINNER_DELAY", 0.0)
+    with Repository(location, exclusive=False) as repository:
+        packs = repository.store_list("packs")
+        assert len(packs) == 1
+    [spinner] = repo_spinners
+    assert (spinner.message, spinner.msgid) == ("Listing packs", "repository.store_list")
+    assert spinner.shown == 1
+    assert spinner.finished == 1
+
+
+def test_store_list_spinner_finished_on_error(tmp_path, monkeypatch, repo_spinners):
+    repo_objs = plain_repo_objs()
+    location = os.fspath(tmp_path / "repo")
+    create_repo_with_real_packs(location, repo_objs)
+    monkeypatch.setattr(repository_module, "LIST_SPINNER_DELAY", 0.0)
+    with Repository(location, exclusive=False) as repository:
+        orig_list = repository.store.list
+
+        def failing_list(name, **kwargs):
+            yield from orig_list(name, **kwargs)
+            raise StoreObjectNotFound(name)
+
+        monkeypatch.setattr(repository.store, "list", failing_list)
+        assert repository.store_list("packs") == []
+    [spinner] = repo_spinners
+    assert spinner.shown == 1
+    assert spinner.finished == 1
+
+
+def test_check_store_list_slow_shows_and_finishes_spinner(tmp_path, monkeypatch, repo_spinners):
+    repo_objs = plain_repo_objs()
+    location = os.fspath(tmp_path / "repo")
+    create_repo_with_real_packs(location, repo_objs)
+    monkeypatch.setattr(repository_module, "LIST_SPINNER_DELAY", 0.0)
+    with Repository(location, exclusive=True) as repository:
+        assert repository.check(repair=False) is True
+    recorded = [(s.message, s.msgid, s.finished) for s in repo_spinners]
+    assert ("Listing index", "repository.store_list", 1) in recorded
+    assert ("Listing packs", "repository.store_list", 1) in recorded
+    assert all(s.finished == 1 for s in repo_spinners)

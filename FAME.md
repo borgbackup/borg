@@ -1,11 +1,11 @@
 # Contributors
 
-380 people have contributed to Borg, with 11,694 commits in total.
+381 people have contributed to Borg, with 11,705 commits in total.
 Thanks to everyone who helped!
 
 ![Contributors by commit count](FAME.svg)
 
-Generated on 2026-12-07 by `scripts/fame.py`, which computes the statistics with
+Generated on 2026-12-14 by `scripts/fame.py`, which computes the statistics with
 [git-fame](https://github.com/casperdcl/git-fame), from the `master` branch
 only - commits that exist solely on other branches or in unmerged pull requests
 are not counted.
@@ -21,14 +21,14 @@ show up there, so the number understates early contributions.  Generated files
 
 | Contributor | Commits | Lines | Files |
 |:---|---:|---:|---:|
-| Thomas Waldmann | 7,932 | 108,440 | 534 |
+| Thomas Waldmann | 7,933 | 108,441 | 534 |
 | Marian Beermann | 1,140 | 7,523 | 156 |
 | Jonas Borgström | 560 | 941 | 38 |
 | Mrityunjay Raj | 319 | 15,823 | 117 |
 | Antoine Beaupré | 285 | 437 | 33 |
-| dependabot[bot] | 74 | 48 | 14 |
+| dependabot[bot] | 75 | 48 | 14 |
 | Andrey Bienkowski | 72 | 200 | 16 |
-| Ted Lawson | 71 | 4,357 | 39 |
+| Ted Lawson | 71 | 4,356 | 39 |
 | Thalian | 63 | 560 | 28 |
 | Martin Hostettler | 46 | 2,558 | 9 |
 | Milkey Mouse | 42 | 237 | 12 |
@@ -40,7 +40,7 @@ show up there, so the number understates early contributions.  Generated files
 | anarcat | 24 | 33 | 4 |
 | Hugo Wallenburg | 23 | 1,101 | 11 |
 | Michael Hanselmann | 22 | 71 | 3 |
-| ThomasWaldmann | 19 | 184 | 1 |
+| ThomasWaldmann | 20 | 186 | 1 |
 | Björn Ketelaars | 17 | 28 | 4 |
 | SanskritFritz | 17 | 0 | 0 |
 | Lee Bousfield | 14 | 157 | 9 |
@@ -50,6 +50,7 @@ show up there, so the number understates early contributions.  Generated files
 | Elmar Hoffmann | 12 | 89 | 6 |
 | Jürg Rast | 12 | 53 | 10 |
 | Ronny Pfannschmidt | 12 | 20 | 4 |
+| TW | 12 | 0 | 0 |
 | mh4ckt3mh4ckt1c4s | 11 | 0 | 0 |
 | Teemu Toivanen | 10 | 14 | 2 |
 | finefoot | 10 | 12 | 3 |
@@ -62,7 +63,6 @@ show up there, so the number understates early contributions.  Generated files
 | Per Guth | 9 | 1 | 1 |
 | Jakob Schnitzer | 8 | 35 | 1 |
 | Josh Soref | 8 | 2 | 2 |
-| TW | 8 | 0 | 0 |
 | Gianfranco Costamagna | 7 | 8 | 5 |
 | Frank Sachsenheim | 7 | 2 | 1 |
 | Hartmut Goebel | 7 | 0 | 0 |
@@ -84,6 +84,7 @@ show up there, so the number understates early contributions.  Generated files
 | step21 | 5 | 1 | 1 |
 | Radu Ciorba | 5 | 0 | 0 |
 | Charlie Herz | 4 | 626 | 5 |
+| Shreyansh Singh Gautam | 4 | 326 | 4 |
 | Ebuzer Celil Durmaz | 4 | 78 | 5 |
 | Robert Blenis | 4 | 49 | 4 |
 | Franco Ayala | 4 | 39 | 6 |
@@ -101,7 +102,7 @@ show up there, so the number understates early contributions.  Generated files
 | Matt Van Horn | 3 | 142 | 6 |
 | Stephan Herbers | 3 | 49 | 2 |
 | Charmi Kadi | 3 | 46 | 2 |
-| Martin Richtarsky | 3 | 31 | 4 |
+| Martin Richtarsky | 3 | 29 | 4 |
 | ntova | 3 | 26 | 8 |
 | Daniel Reichelt | 3 | 23 | 5 |
 | Michael Gajda | 3 | 23 | 2 |
@@ -212,9 +213,9 @@ show up there, so the number understates early contributions.  Generated files
 | Vedant Patel | 1 | 30 | 3 |
 | Nic Donaldson | 1 | 26 | 1 |
 | vancheese | 1 | 24 | 8 |
-| Mike | 1 | 23 | 1 |
 | Sitaram Chamarty | 1 | 23 | 1 |
 | Jonathan Zacsh | 1 | 21 | 1 |
+| Mike | 1 | 20 | 1 |
 | Félix Sipma | 1 | 13 | 1 |
 | Antonio Larrosa | 1 | 12 | 1 |
 | Sam H | 1 | 12 | 2 |

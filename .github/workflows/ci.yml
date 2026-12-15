@@ -244,8 +244,12 @@ jobs:
     - name: Install macOS packages
       if: ${{ runner.os == 'macOS' }}
       run: |
-        brew unlink pkg-config@0.29.2 || true
-        brew bundle install
+        # --no-upgrade: use the formulae preinstalled on the runner image. Homebrew has no
+        # bottles for Intel macOS, so upgrading them there means slow builds from source.
+        brew bundle install --no-upgrade
+        # openssl@3 is keg-only (not linked into the brew prefix), so its libcrypto.pc
+        # is not in pkg-config's default search path, see docs/installation.rst.
+        echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> $GITHUB_ENV
         # the runner's unresolvable .local hostname takes macOS ~35s to give up on,
         # which borg paid per spawned process (import-time fqdn) - hours of test time,
         # see #9470. .local is mDNS territory, an /etc/hosts entry alone does not help.

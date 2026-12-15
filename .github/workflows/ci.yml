@@ -220,9 +220,12 @@ jobs:
       with:
         path: .tox
         key: ${{ runner.os }}-${{ runner.arch }}-tox-${{ matrix.toxenv }}-${{ hashFiles('requirements.d/development.lock.txt', 'pyproject.toml') }}
+        # The fallback only matches the test envs (py311-llfuse, ...): a bare "tox-" prefix
+        # would also match the .tox cache of the docs workflow (docs.yml), and a test env
+        # started from that one fails test_rest_repo_basics (Permission denied on bin/borg).
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-tox-${{ matrix.toxenv }}-
-          ${{ runner.os }}-${{ runner.arch }}-tox-
+          ${{ runner.os }}-${{ runner.arch }}-tox-py
 
     - name: Install Linux packages
       if: ${{ runner.os == 'Linux' }}

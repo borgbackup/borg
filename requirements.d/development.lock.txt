@@ -1,4 +1,4 @@
-pip==26.3
+pip==26.3.1
 virtualenv==21.15.14
 build==1.6.1
 tox==4.67.21

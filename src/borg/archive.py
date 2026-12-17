@@ -2815,11 +2815,12 @@ class ArchiveChecker:
                 return False
             return REQUIRED_ARCHIVE_KEYS.issubset(obj)
 
-        def check_archive_meta(chunk_id):
+        def check_archive_meta(chunk_id, cdata=None):
             """Load the archive metadata object chunk_id. If it has no archives directory entry, create one
             (with --repair) or log that it would create one.
             """
-            cdata = self.repository.get(chunk_id)
+            if cdata is None:
+                cdata = self.repository.get(chunk_id)
             try:
                 meta, data = self.repo_objs.parse(chunk_id, cdata, ro_type=ROBJ_DONTCARE)
             except IntegrityErrorBase as exc:
@@ -2868,11 +2869,21 @@ class ArchiveChecker:
             step=0.01,
             msgid="check.rebuild_archives_directory",
         )
-        for chunk_id in chunk_ids:
-            if sig_int:
-                break
-            pi.show()
-            if self.archive_meta_ids is None:
+        if self.archive_meta_ids is not None:
+            for chunk_id, cdata in zip(chunk_ids, self.repository.gather_many(chunk_ids, raise_missing=False)):
+                if sig_int:
+                    break
+                pi.show()
+                if cdata is None:
+                    logger.error("Skipping missing chunk: %s", bin_to_hex(chunk_id))
+                    self.error_found = True
+                    continue
+                check_archive_meta(chunk_id, cdata)
+        else:
+            for chunk_id in chunk_ids:
+                if sig_int:
+                    break
+                pi.show()
                 try:
                     cdata = self.repository.get(chunk_id, read_data=False)  # only get metadata
                     meta = self.repo_objs.parse_meta(chunk_id, cdata, ro_type=ROBJ_DONTCARE)
@@ -2882,7 +2893,7 @@ class ArchiveChecker:
                     continue
                 if meta["type"] != ROBJ_ARCHIVE_META:
                     continue
-            check_archive_meta(chunk_id)
+                check_archive_meta(chunk_id)
 
         pi.finish()
         if sig_int:
@@ -3046,14 +3057,23 @@ class ArchiveChecker:
             def robust_item_ids():
                 """Returns the item metadata chunk ids, skipping missing or corrupted item_ptrs chunks."""
                 item_ids = []
+                present_ptrs = []
                 for ptr_no, ptr_id in enumerate(archive.item_ptrs):
                     cid = bin_to_hex(ptr_id)
                     if ptr_id not in self.chunks:
                         self.error_found = True
                         logger.error(f"Archive {archive.name}: item pointers chunk {ptr_no} {cid} is missing!")
                         continue
+                    present_ptrs.append((ptr_no, ptr_id, cid))
+                for (ptr_no, ptr_id, cid), cdata in zip(
+                    present_ptrs,
+                    self.repository.gather_many([ptr_id for _, ptr_id, _ in present_ptrs], raise_missing=False)
+                ):
+                    if cdata is None:
+                        self.error_found = True
+                        logger.error(f"Archive {archive.name}: item pointers chunk {ptr_no} {cid} is missing!")
+                        continue
                     try:
-                        cdata = self.repository.get(ptr_id)
                         _, data = self.repo_objs.parse(ptr_id, cdata, ro_type=ROBJ_ARCHIVE_CHUNKIDS)
                         item_ids.extend(msgpack.unpackb(data))
                     except IntegrityErrorBase as integrity_error:
@@ -3152,6 +3172,9 @@ class ArchiveChecker:
         # report the missing chunks collected so far even if the loop is interrupted (Ctrl-C) or aborts
         # with an exception (e.g. the "Unknown archive metadata version" raise below), so a check of a
         # badly damaged repo does not throw away everything it already found.
+        recent_ids = {info.id for info in archive_infos if tracker.is_recent(info.id, max_age)}
+        fetch_ids = [info.id for info in archive_infos if info.id not in recent_ids and info.id in self.chunks]
+        fetched_archive_meta = self.repository.gather_many(fetch_ids, raise_missing=False)
         try:
             for i, info in enumerate(archive_infos):
                 if sig_int:
@@ -3162,7 +3185,7 @@ class ArchiveChecker:
                     break
                 pi.show(i)
                 archive_id, archive_id_hex = info.id, bin_to_hex(info.id)
-                if tracker.is_recent(archive_id, max_age):
+                if archive_id in recent_ids:
                     reused += 1
                     continue
                 analyzed += 1
@@ -3179,6 +3202,10 @@ class ArchiveChecker:
                     formatted = f"{info.name} {OutputTimestamp(info.ts)} {archive_id_hex}"
                 logger.info(f"Analyzing archive {formatted} ({i + 1}/{num_archives})")
                 if archive_id not in self.chunks:
+                    cdata = None
+                else:
+                    cdata = next(fetched_archive_meta)
+                if cdata is None:
                     logger.error(f"Archive metadata block {archive_id_hex} is missing!")
                     self.error_found = True
                     if self.repair:
@@ -3188,7 +3215,6 @@ class ArchiveChecker:
                         logger.error(f"Would delete broken archive {info.name} {archive_id_hex}.")
                     record_result(archive_id, found_before)
                     continue
-                cdata = self.repository.get(archive_id)
                 try:
                     _, data = self.repo_objs.parse(archive_id, cdata, ro_type=ROBJ_ARCHIVE_META)
                 except IntegrityErrorBase as integrity_error:

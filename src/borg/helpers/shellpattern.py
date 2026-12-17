@@ -18,7 +18,7 @@ def translate(pat, match_end=r"\Z"):
     :copyright: 2001-2016 Python Software Foundation. All rights reserved.
     :license: PSFLv2
     """
-    pat = _translate_alternatives(pat)
+    pat, group_chars = _translate_alternatives(pat)
 
     sep = os.path.sep
     n = len(pat)
@@ -59,9 +59,9 @@ def translate(pat, match_end=r"\Z"):
                 elif stuff[0] == "^":
                     stuff = "\\" + stuff
                 res += "[%s]" % stuff
-        elif c in "(|)":
-            if i > 0 and pat[i - 1] != "\\":
-                res += c
+        elif c in "(|)" and i - 1 in group_chars:
+            # regex group syntax generated from {alt1,alt2} by _translate_alternatives
+            res += c
         else:
             res += re.escape(c)
 
@@ -109,11 +109,15 @@ def _translate_alternatives(pat):
     """Translates the shell-style alternative portions of the pattern to regular expression groups.
 
     For example: {alt1,alt2} -> (alt1|alt2)
+
+    Returns the translated pattern and the set of indices of the "(", "|" and ")" characters
+    that were generated here, so they can be told apart from literal ones in the pattern.
     """
     # Parse pattern for paired braces.
     brace_pairs = _parse_braces(pat)
 
     pat_list = list(pat)  # Convert to list in order to subscript characters.
+    group_chars = set()
 
     # Convert non-escaped commas within groups to pipes.
     # Passing, e.g. "{a\,b}.txt" to the shell expands to "{a,b}.txt", whereas
@@ -125,16 +129,18 @@ def _translate_alternatives(pat):
             if pat_list[i] == ",":
                 if i == opening or pat_list[i - 1] != "\\":
                     pat_list[i] = "|"
+                    group_chars.add(i)
                     commas += 1
-            elif pat_list[i] == "|" and (i == opening or pat_list[i - 1] != "\\"):
+            elif i in group_chars:
                 # Nested groups have their commas converted to pipes when traversing the parent group.
                 # So in order to confirm the presence of a comma in the original, shell-style pattern,
-                # we must also check for a pipe.
+                # we must also check for a pipe generated from a comma.
                 commas += 1
 
         # Convert paired braces into parentheses, but only if at least one comma is present.
         if commas > 0:
             pat_list[opening] = "("
             pat_list[closing] = ")"
+            group_chars.update((opening, closing))
 
-    return "".join(pat_list)
+    return "".join(pat_list), group_chars

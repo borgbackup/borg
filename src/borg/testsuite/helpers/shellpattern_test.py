@@ -76,6 +76,12 @@ def check(path, pattern):
         ("{foobar", ["{foo{,bar}"]),
         ("{foo},bar}", ["{foo},bar}"]),
         ("bar/foobar", ["**/foo{ba[!z]*,[0-9]}"]),
+        # Parentheses and pipes are literal characters
+        ("foo (1).txt", ["foo (1).txt", "foo (?).txt", "foo ([0-9]).txt", "{foo,bar} (1).txt", "foo {(1),(2)}.txt"]),
+        ("foo)", ["foo)"]),
+        ("(foo", ["(foo"]),
+        ("foo|bar", ["foo|bar", "foo{|,_}bar"]),
+        ("foo{a|b}", ["foo{a|b}"]),
     ],
 )
 def test_match(path, patterns):
@@ -114,6 +120,11 @@ def test_match(path, patterns):
         ("foo", ["foo{1,2}"]),
         ("foo{1,2}", ["foo{1,2}"]),
         ("bar/foobaz", ["**/foo{ba[!z]*,[0-9]}"]),
+        # Parentheses and pipes are literal characters
+        ("foo 1.txt", ["foo (1).txt"]),
+        ("foobar", ["foo|bar"]),
+        ("bar", ["foo|bar"]),
+        ("fooa", ["foo{a|b}"]),
     ],
 )
 def test_mismatch(path, patterns):

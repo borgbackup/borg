@@ -230,15 +230,38 @@ class PathPrefixPattern(PatternBase):
     """Literal files or directories listed on the command line
     for some operations (e.g. extract, but not create).
     If a directory is specified, all paths that start with that
-    path match as well.  A trailing slash makes no difference.
+    path match as well.  A trailing slash means to match the
+    contents of the directory, but not the directory itself.
     """
 
     PREFIX = "pp"
+
+    def __init__(self, pattern, recurse_dir=False):
+        # A pattern ending with a path separator means "contents only" (the
+        # same rule as for the other pattern styles): it matches all paths
+        # below the given directory, but not the directory path itself.
+        # This must be checked here, before the normalization done by
+        # PatternBase.__init__ (via _prepare), because that removes
+        # trailing path separators.
+        self.contents_only = False
+        if pattern.endswith("/"):
+            stripped = pattern.rstrip("/")
+            if stripped:
+                self.contents_only = True
+                pattern = stripped
+            # else: the pattern is only a path separator (e.g. "/"):
+            # keep the old behavior and match the root path and all paths below it.
+        super().__init__(pattern, recurse_dir)
 
     def _prepare(self, pattern):
         self.pattern = (posixpath.normpath(pattern).rstrip("/") + "/").lstrip("/")  # / at beginning is removed
 
     def _match(self, path):
+        # self.pattern is stored with a trailing path separator appended, so an
+        # exact match means that path is the directory the pattern itself refers to.
+        if self.contents_only and path + "/" == self.pattern:
+            # pattern ends with a path separator: only match the contents, not the directory itself
+            return False
         return (path + "/").startswith(self.pattern)
 
 

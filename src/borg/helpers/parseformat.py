@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 from typing import ClassVar, Any, TYPE_CHECKING, Literal
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from functools import lru_cache, partial
 from hashlib import sha256
 from string import Formatter
@@ -670,7 +671,7 @@ def parse_file_size(s):
         s = s[:-1]
     except KeyError:
         factor = 1
-    return int(float(s) * factor)
+    return int(Decimal(repr(float(s))) * factor)
 
 
 def sizeof_fmt(num, suffix="B", units=None, power=None, sep="", precision=2, sign=False, fine=False):

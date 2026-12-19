@@ -1,6 +1,8 @@
 import json
 import os
 import random
+import threading
+import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from io import StringIO
@@ -10,13 +12,17 @@ import pytest
 
 from . import rejected_dotdot_paths, is_utime_fully_supported, make_test_key, set_test_key_on_open
 from ..cache import ChunkListEntry
-from ..constants import ROBJ_ARCHIVE_STREAM, ROBJ_FILE_STREAM, zeros
-from ..archive import Archive, CacheChunkBuffer, DownloadPipeline, RobustUnpacker, valid_msgpacked_dict
+from ..compress import get_compressor
+from ..constants import ROBJ_ARCHIVE_META, ROBJ_ARCHIVE_STREAM, ROBJ_FILE_STREAM, zeros
+from ..crypto.key import AESOCBKey, AuthenticatedKey, Blake3AESOCBKey, Blake3AuthenticatedKey, CHPOKey
+from ..archive import Archive, ArchiveChecker, CacheChunkBuffer, DownloadPipeline, RobustUnpacker
+from ..archive import valid_msgpacked_dict, get_extract_workers
 from ..archive import ITEM_KEYS, Statistics
 from ..archive import zero_chunk_flags, zero_chunk_id, zero_chunk_ids
 from ..archive import BackupOSError, BackupRaceConditionError, backup_io, backup_io_iter, get_item_uid_gid
 from ..archive import stat_update_check, is_automount, tar_acl_to_borg
-from ..helpers import msgpack, StableDict
+from ..helpers import Error, IntegrityError, bin_to_hex, msgpack, StableDict
+from ..legacy.crypto.key import AESCTRKey, PlaintextKey
 from ..repoobj import RepoObj
 from ..item import Item, ArchiveItem
 from ..manifest import Archives, Manifest
@@ -388,6 +394,257 @@ def test_download_pipeline_item_stream_reads_ranges(tmp_path, monkeypatch):
         ]
         assert repository.store.stats["load_calls"] - loads_before == 1  # the whole pack
         assert len(repository._pack_cache) == 1
+
+
+def _make_mock_chunks(repo_objs, payloads):
+    entries = []
+    objects = {}
+    for data in payloads:
+        cid = repo_objs.id_hash(data)
+        objects[cid] = repo_objs.format(cid, {}, data, ro_type=ROBJ_FILE_STREAM)
+        entries.append(ChunkListEntry(cid, len(data)))
+    return entries, objects
+
+
+def test_extract_workers_from_env(monkeypatch):
+    def workers_for(env_value):
+        monkeypatch.setattr("borg.archive._extract_workers", None)  # drop the cache
+        if env_value is None:
+            monkeypatch.delenv("BORG_EXTRACT_WORKERS", raising=False)
+        else:
+            monkeypatch.setenv("BORG_EXTRACT_WORKERS", env_value)
+        return get_extract_workers()
+
+    cpus = os.cpu_count() or 1
+    assert workers_for(None) == min(cpus, 4)
+    for empty in ["", " "]:
+        assert workers_for(empty) == min(cpus, 4)
+    for value, expected in [("0", 0), ("1", 1), ("4", 4), ("12", 12)]:
+        assert workers_for(value) == expected
+    for invalid in ["yes", "4x", "1.5", "-1"]:
+        with pytest.raises(Error):
+            workers_for(invalid)
+
+
+def test_download_pipeline_parallel_order_and_concurrency(monkeypatch):
+    monkeypatch.setattr("borg.archive._extract_workers", 4)
+    key = make_test_key(None)
+    repo_objs = RepoObj(key)
+    payloads = [f"chunk-{i}-".encode() * 100 for i in range(10)]
+    entries, objects = _make_mock_chunks(repo_objs, payloads)
+    repository = MockFetchRepo(objects)
+    pipeline = DownloadPipeline(repository, repo_objs)
+
+    barrier = threading.Barrier(2, timeout=5)
+    barrier_ids = {entries[0].id, entries[1].id}
+    orig_parse = repo_objs.parse
+
+    def concurrent_parse(id, cdata, **kw):
+        if id in barrier_ids:
+            barrier.wait()  # only succeeds if at least 2 chunks parse concurrently
+        # stagger completion so later chunks finish before earlier ones
+        delay = (len(payloads) - payloads.index(orig_parse(id, cdata, **kw)[1])) * 0.005
+        time.sleep(delay)
+        return orig_parse(id, cdata, **kw)
+
+    repo_objs.parse = concurrent_parse
+    try:
+        result = list(pipeline.fetch_many(entries, ro_type=ROBJ_FILE_STREAM))
+        assert result == payloads
+    finally:
+        pipeline.close()
+
+
+def test_download_pipeline_parallel_parsed_cache_and_in_flight_dedup(monkeypatch):
+    monkeypatch.setattr("borg.archive._extract_workers", 4)
+    key = make_test_key(None)
+    repo_objs = RepoObj(key)
+    payloads = [b"alpha" * 100, b"beta" * 125, b"gamma" * 100]
+    entries, objects = _make_mock_chunks(repo_objs, payloads)
+    chunk_list = [entries[0], entries[1], entries[1], entries[1], entries[2], entries[1]]
+    repository = MockFetchRepo(objects)
+    pipeline = DownloadPipeline(repository, repo_objs)
+
+    parsed_ids = []
+    lock = threading.Lock()
+    orig_parse = repo_objs.parse
+
+    def slow_counting_parse(id, cdata, **kw):
+        with lock:
+            parsed_ids.append(id)
+        if id == entries[1].id:
+            time.sleep(0.03)
+        return orig_parse(id, cdata, **kw)
+
+    repo_objs.parse = slow_counting_parse
+    try:
+        result = list(pipeline.fetch_many(chunk_list, ro_type=ROBJ_FILE_STREAM))
+        assert result == [payloads[0], payloads[1], payloads[1], payloads[1], payloads[2], payloads[1]]
+        assert len(parsed_ids) == 3
+        assert set(parsed_ids) == {e.id for e in entries}
+    finally:
+        pipeline.close()
+
+
+@pytest.mark.parametrize("repeated", [False, True])
+def test_download_pipeline_parallel_corrupted_chunk(monkeypatch, repeated):
+    monkeypatch.setattr("borg.archive._extract_workers", 4)
+    key = make_test_key(None)
+    repo_objs = RepoObj(key)
+    payloads = [f"good-{i}-".encode() * 100 for i in range(6)]
+    entries, objects = _make_mock_chunks(repo_objs, payloads)
+    bad_idx = 2
+    bad_id = entries[bad_idx].id
+    raw = bytearray(objects[bad_id])
+    raw[-1] ^= 0xFF
+    objects[bad_id] = bytes(raw)
+    if repeated:
+        chunk_list = entries[:3] + [entries[bad_idx]] + entries[3:]
+        expected = payloads[:2] + [zeros[: len(payloads[bad_idx])]] * 2 + payloads[3:]
+        expected_damaged = [bad_id, bad_id]
+    else:
+        chunk_list = entries
+        expected = payloads[:2] + [zeros[: len(payloads[bad_idx])]] + payloads[3:]
+        expected_damaged = [bad_id]
+
+    repository = MockFetchRepo(objects)
+    pipeline = DownloadPipeline(repository, repo_objs)
+    try:
+        with pytest.raises(IntegrityError, match=bin_to_hex(bad_id)):
+            list(pipeline.fetch_many(chunk_list, ro_type=ROBJ_FILE_STREAM, replace_corrupted=False))
+
+        damaged = []
+        result = list(
+            pipeline.fetch_many(chunk_list, ro_type=ROBJ_FILE_STREAM, replace_corrupted=True, damaged=damaged)
+        )
+        assert result == expected
+        assert damaged == expected_damaged
+    finally:
+        pipeline.close()
+
+
+def test_download_pipeline_parallel_early_exit(monkeypatch):
+    monkeypatch.setattr("borg.archive._extract_workers", 4)
+    key = make_test_key(None)
+    repo_objs = RepoObj(key)
+    payloads = [f"early-{i}-".encode() * 100 for i in range(12)]
+    entries, objects = _make_mock_chunks(repo_objs, payloads)
+    repository = MockFetchRepo(objects)
+    pipeline = DownloadPipeline(repository, repo_objs)
+
+    lock = threading.Lock()
+    active = 0
+    orig_parse = repo_objs.parse
+
+    def tracked_parse(id, cdata, **kw):
+        nonlocal active
+        with lock:
+            active += 1
+        try:
+            time.sleep(0.01)
+            return orig_parse(id, cdata, **kw)
+        finally:
+            with lock:
+                active -= 1
+
+    repo_objs.parse = tracked_parse
+    try:
+        gen = pipeline.fetch_many(entries, ro_type=ROBJ_FILE_STREAM)
+        first = next(gen)
+        assert first == payloads[0]
+        gen.close()
+        with lock:
+            assert active == 0
+    finally:
+        pipeline.close()
+
+
+@pytest.mark.parametrize("comp_name", ["none", "lz4", "zstd", "zlib", "lzma"])
+@pytest.mark.parametrize("key_cls", [AESOCBKey, CHPOKey, Blake3AESOCBKey, AuthenticatedKey, Blake3AuthenticatedKey])
+def test_download_pipeline_parallel_compressors_and_keys(monkeypatch, comp_name, key_cls):
+    monkeypatch.setattr("borg.archive._extract_workers", 4)
+    key = key_cls(None)
+    key.init_from_given_data(crypt_key=b"c" * 64, id_key=b"i" * 32, chunk_seed=0)
+    key.init_ciphers()
+    assert key.decrypt_thread_safe is True
+    assert AESCTRKey.decrypt_thread_safe is False
+    assert PlaintextKey.decrypt_thread_safe is True
+
+    repo_objs = RepoObj(key)
+    repo_objs.compressor = get_compressor(comp_name)
+    payloads = [b"borg-parallel-" * 2000 + bytes([i]) * 64 for i in range(8)]
+    entries, objects = _make_mock_chunks(repo_objs, payloads)
+    repository = MockFetchRepo(objects)
+    pipeline = DownloadPipeline(repository, repo_objs)
+    try:
+        result = list(pipeline.fetch_many(entries, ro_type=ROBJ_FILE_STREAM))
+        assert result == payloads
+    finally:
+        pipeline.close()
+
+
+def test_download_pipeline_non_thread_safe_key_stays_serial(monkeypatch):
+    monkeypatch.setattr("borg.archive._extract_workers", 4)
+    key = make_test_key(None)
+    key.decrypt_thread_safe = False
+    repo_objs = RepoObj(key)
+    payloads = [f"serial-{i}-".encode() * 100 for i in range(6)]
+    entries, objects = _make_mock_chunks(repo_objs, payloads)
+    repository = MockFetchRepo(objects)
+    pipeline = DownloadPipeline(repository, repo_objs)
+
+    main_thread = threading.current_thread()
+    seen_threads = []
+    orig_parse = repo_objs.parse
+
+    def recording_parse(id, cdata, **kw):
+        seen_threads.append(threading.current_thread())
+        return orig_parse(id, cdata, **kw)
+
+    repo_objs.parse = recording_parse
+    result = list(pipeline.fetch_many(entries, ro_type=ROBJ_FILE_STREAM))
+    assert result == payloads
+    assert seen_threads and all(t is main_thread for t in seen_threads)
+    assert pipeline._pool is None
+
+
+def test_verify_data_parallel(tmp_path, monkeypatch):
+    set_test_key_on_open(monkeypatch)
+    key = make_test_key(None)
+    repo_objs = RepoObj(key)
+    repo_path = os.fspath(tmp_path / "repository")
+    with Repository(repo_path, exclusive=True, create=True) as repository:
+        file_ids = []
+        for i in range(12):
+            data = f"verify-{i}-".encode() * 200
+            cid = repo_objs.id_hash(data)
+            repository.put(cid, repo_objs.format(cid, {}, data, ro_type=ROBJ_FILE_STREAM))
+            file_ids.append(cid)
+        meta_payload = msgpack.packb({"name": "a1"})
+        meta_id = repo_objs.id_hash(meta_payload)
+        repository.put(meta_id, repo_objs.format(meta_id, {}, meta_payload, ro_type=ROBJ_ARCHIVE_META))
+        # Store one corrupted object directly in the pack.
+        bad_data = b"corrupted-target" * 100
+        bad_id = repo_objs.id_hash(bad_data)
+        bad_blob = bytearray(repo_objs.format(bad_id, {}, bad_data, ro_type=ROBJ_FILE_STREAM))
+        bad_blob[-1] ^= 0xFF
+        repository.put(bad_id, bytes(bad_blob))
+        repository.flush()
+
+        results = {}
+        for workers in (1, 4):
+            monkeypatch.setattr("borg.archive._extract_workers", workers)
+            checker = ArchiveChecker()
+            checker.repository = repository
+            checker.repo_objs = repo_objs
+            checker.chunks = repository.chunks
+            checker.repair = False
+            checker.verify_data()
+            results[workers] = (checker.error_found, checker.archive_meta_ids)
+
+        assert results[1] == results[4]
+        assert results[4][0] is True
+        assert results[4][1] == {meta_id}
 
 
 def test_zero_chunk_flags():

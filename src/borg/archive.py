@@ -1,4 +1,5 @@
 import base64
+import concurrent.futures
 import errno
 import json
 import logging
@@ -7,8 +8,10 @@ import posixpath
 import stat
 import sys
 import time
-from collections import Counter, defaultdict
-from contextlib import contextmanager, suppress
+import weakref
+from collections import Counter, defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import timedelta
 from functools import partial
 from io import BytesIO
@@ -383,6 +386,40 @@ def OsOpen(*, flags, path=None, parent_fd=None, name=None, noatime=False, op="op
             os.close(fd)
 
 
+_extract_workers: int | None = None  # cached worker count for BORG_EXTRACT_WORKERS
+
+
+def get_extract_workers() -> int:
+    """How many threads to use for concurrent chunk decryption and decompression.
+
+    BORG_EXTRACT_WORKERS overrides the default (cpu count, capped at 4).
+    If unset or empty, the default is used. 0 or 1 means single-threaded.
+
+    Evaluated lazily on first use (like get_zstd_mt_workers) so invalid values
+    are reported via normal borg error handling instead of at import time.
+    """
+    global _extract_workers
+    if _extract_workers is None:
+        value = os.environ.get("BORG_EXTRACT_WORKERS", "").strip()
+        cpus = os.cpu_count() or 1
+        if not value:
+            _extract_workers = min(cpus, 4)
+        else:
+            try:
+                configured = int(value)
+            except ValueError:
+                raise Error(f"BORG_EXTRACT_WORKERS must be an integer, but is: {value!r}") from None
+            if configured < 0:
+                raise Error(f"BORG_EXTRACT_WORKERS must not be negative, but is: {configured}")
+            _extract_workers = configured
+    return _extract_workers
+
+
+def _shutdown_pool(pool: ThreadPoolExecutor, pid: int) -> None:
+    if os.getpid() == pid:
+        pool.shutdown(wait=True)
+
+
 class DownloadPipeline:
     # A content data stream may reference the same chunk many times (e.g. the all-zero
     # chunks of a sparse file, see issue #1678), thus cache the most recently parsed
@@ -393,7 +430,39 @@ class DownloadPipeline:
     def __init__(self, repository, repo_objs):
         self.repository = repository
         self.repo_objs = repo_objs
+        # parsed_cache is only accessed on the main thread (never from worker threads).
         self.parsed_cache = LRUCache(capacity=self.PARSED_CACHE_SIZE)  # (id, ro_type) -> data
+        self._pool: ThreadPoolExecutor | None = None
+        self._pool_workers = 0
+        self._pool_pid = 0
+        self._pool_finalizer = None
+
+    def _get_pool(self, workers: int) -> ThreadPoolExecutor:
+        if self._pool is not None:
+            if os.getpid() != self._pool_pid:
+                # do not shut down a pool inherited across fork
+                self._pool = None
+                self._pool_workers = 0
+                self._pool_pid = 0
+                self._pool_finalizer = None
+            elif self._pool_workers == workers:
+                return self._pool
+            else:
+                self.close()
+        pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="borg-extract")
+        self._pool = pool
+        self._pool_workers = workers
+        self._pool_pid = os.getpid()
+        self._pool_finalizer = weakref.finalize(self, _shutdown_pool, pool, self._pool_pid)
+        return pool
+
+    def close(self) -> None:
+        if self._pool_finalizer is not None:
+            self._pool_finalizer()
+        self._pool = None
+        self._pool_workers = 0
+        self._pool_pid = 0
+        self._pool_finalizer = None
 
     def unpack_many(self, ids, *, filter=None):
         """
@@ -462,31 +531,101 @@ class DownloadPipeline:
             fetched = self.repository.gather_many(fetch_ids, raise_missing=False)
         else:
             fetched = self.repository.get_many(fetch_ids, raise_missing=False)
-        for id, size, zero in zip(ids, sizes, zero_flags):
-            if zero:
-                yield zeros[:size]
-                continue
-            cdata = next(fetched)
-            if cdata is None:
-                if replacement_chunk and size is not None:
-                    data = replacement(id, size, "missing")
+        workers = get_extract_workers()
+        use_pool = workers > 1 and len(fetch_ids) > 1 and getattr(self.repo_objs.key, "decrypt_thread_safe", False)
+        if not use_pool:
+            for id, size, zero in zip(ids, sizes, zero_flags):
+                if zero:
+                    yield zeros[:size]
+                    continue
+                cdata = next(fetched)
+                if cdata is None:
+                    if replacement_chunk and size is not None:
+                        data = replacement(id, size, "missing")
+                    else:
+                        logger.error(f"repository object {bin_to_hex(id)} missing, returning None.")
+                        data = None
                 else:
-                    logger.error(f"repository object {bin_to_hex(id)} missing, returning None.")
-                    data = None
-            else:
-                try:
-                    data = self.parsed_cache[(id, ro_type)]
-                except KeyError:
                     try:
-                        _, data = self.repo_objs.parse(id, cdata, ro_type=ro_type)
+                        data = self.parsed_cache[(id, ro_type)]
+                    except KeyError:
+                        try:
+                            _, data = self.repo_objs.parse(id, cdata, ro_type=ro_type)
+                        except IntegrityErrorBase as err:
+                            if not (replacement_chunk and replace_corrupted and size is not None):
+                                raise
+                            data = replacement(id, size, f"corrupted ({err})")
+                        else:
+                            self.parsed_cache[(id, ro_type)] = data
+                assert data is None or size is None or len(data) == size
+                yield data
+            return
+
+        pool = self._get_pool(workers)
+        max_in_flight = 2 * workers
+        pending = deque()  # (kind, id, size, value)
+        in_flight = {}  # (id, ro_type) -> Future (main thread only)
+        items_iter = iter(zip(ids, sizes, zero_flags))
+        exhausted = False
+        try:
+            while True:
+                while not exhausted and len(pending) < max_in_flight:
+                    try:
+                        id, size, zero = next(items_iter)
+                    except StopIteration:
+                        exhausted = True
+                        break
+                    if zero:
+                        pending.append(("ready", id, size, zeros[:size]))
+                        continue
+                    cdata = next(fetched)
+                    if cdata is None:
+                        pending.append(("missing", id, size, None))
+                        continue
+                    cache_key = (id, ro_type)
+                    try:
+                        cached = self.parsed_cache[cache_key]
+                    except KeyError:
+                        fut = in_flight.get(cache_key)
+                        if fut is None:
+                            fut = pool.submit(self.repo_objs.parse, id, cdata, ro_type=ro_type)
+                            in_flight[cache_key] = fut
+                        pending.append(("future", id, size, fut))
+                    else:
+                        pending.append(("ready", id, size, cached))
+                if not pending:
+                    break
+                kind, id, size, value = pending.popleft()
+                if kind == "ready":
+                    data = value
+                elif kind == "missing":
+                    if replacement_chunk and size is not None:
+                        data = replacement(id, size, "missing")
+                    else:
+                        logger.error(f"repository object {bin_to_hex(id)} missing, returning None.")
+                        data = None
+                else:
+                    cache_key = (id, ro_type)
+                    if in_flight.get(cache_key) is value:
+                        del in_flight[cache_key]
+                    try:
+                        _, data = value.result()
                     except IntegrityErrorBase as err:
                         if not (replacement_chunk and replace_corrupted and size is not None):
                             raise
                         data = replacement(id, size, f"corrupted ({err})")
                     else:
-                        self.parsed_cache[(id, ro_type)] = data
-            assert data is None or size is None or len(data) == size
-            yield data
+                        self.parsed_cache[cache_key] = data
+                assert data is None or size is None or len(data) == size
+                yield data
+        finally:
+            if pending:
+                running = []
+                for kind, _, _, value in pending:
+                    if kind == "future" and not value.cancel():
+                        running.append(value)
+                if running:
+                    concurrent.futures.wait(running)
 
 
 class ChunkBuffer:
@@ -2612,52 +2751,107 @@ class ArchiveChecker:
         pi = ProgressIndicatorPercent(
             total=chunks_count, msg="Verifying data %6.2f%%", step=0.01, msgid="check.verify_data"
         )
+        workers = get_extract_workers()
+        use_pool = workers > 1 and getattr(self.repo_objs.key, "decrypt_thread_safe", False)
+        pool_cm = (
+            ThreadPoolExecutor(max_workers=workers, thread_name_prefix="borg-verify") if use_pool else nullcontext()
+        )
         # pack by pack, each pack's chunks in offset order: get_many() loads a whole pack and serves
         # all requested chunks from that copy, so each pack is fetched once and read front to back.
-        for pack_id, chunk_ids in self.chunks.iter_packs():
-            try:
-                for chunk_id, encrypted_data in zip(chunk_ids, self.repository.get_many(chunk_ids)):
-                    if sig_int:
-                        break
-                    pi.show()
-                    verified += 1
-                    try:
-                        # we must decompress, so it'll call assert_id() in there.
-                        # this is the audit that re-certifies the id/content invariant, so it reads at its
-                        # own place, which always verifies and can not be switched off, see BORG_ASSERT_ID.
-                        meta, _ = self.repo_objs.parse(
-                            chunk_id,
-                            encrypted_data,
-                            decompress=True,
-                            ro_type=ROBJ_DONTCARE,
-                            assert_id_place="verify_data",
-                        )
-                        if meta["type"] == ROBJ_ARCHIVE_META:
-                            archive_meta_ids.add(chunk_id)
-                    except IntegrityErrorBase as integrity_error:
-                        self.error_found = True
-                        errors += 1
-                        logger.error("chunk %s, integrity error: %s", bin_to_hex(chunk_id), integrity_error)
-                        defect_chunks.append(chunk_id)
-                        untrusted_pack_ids.add(pack_id)
-            except Repository.PackNotFound:
-                # the pack is gone, thus every chunk the index places in it is lost. get_many() loads the
-                # whole pack for the first chunk, so it raises before any chunk of this pack was read.
-                # one error line for the pack, the chunk ids at debug level: a pack holds thousands of them.
-                self.error_found = True
-                untrusted_pack_ids.add(pack_id)
-                lost = len(chunk_ids)
-                errors += lost
-                verified += lost  # they are not read, but they are accounted for, like a failed read
-                logger.error("pack %s is missing, %d chunks are lost.", bin_to_hex(pack_id), lost)
-                for missing_id in chunk_ids:
-                    logger.debug("chunk %s: pack %s is missing.", bin_to_hex(missing_id), bin_to_hex(pack_id))
-                pi.show(increase=lost)
-            # this pack is done: drop it, the cache would else keep PACK_READER_CACHE_SIZE whole packs
-            # of which none is read again, and the retries below must really re-read from the store.
-            self.repository.clear_pack_cache()
-            if sig_int:
-                break
+        with pool_cm as pool:
+            max_in_flight = 2 * workers
+            for pack_id, chunk_ids in self.chunks.iter_packs():
+                pending = deque()
+                try:
+                    if pool is not None and len(chunk_ids) > 1:
+
+                        def consume_verify_result(chunk_id, future):
+                            nonlocal errors, verified
+                            pi.show()
+                            verified += 1
+                            try:
+                                meta, _ = future.result()
+                                if meta["type"] == ROBJ_ARCHIVE_META:
+                                    archive_meta_ids.add(chunk_id)
+                            except IntegrityErrorBase as integrity_error:
+                                self.error_found = True
+                                errors += 1
+                                logger.error("chunk %s, integrity error: %s", bin_to_hex(chunk_id), integrity_error)
+                                defect_chunks.append(chunk_id)
+                                untrusted_pack_ids.add(pack_id)
+
+                        for chunk_id, encrypted_data in zip(chunk_ids, self.repository.get_many(chunk_ids)):
+                            if sig_int:
+                                break
+                            # we must decompress, so it'll call assert_id() in there.
+                            # this is the audit that re-certifies the id/content invariant, so it reads at its
+                            # own place, which always verifies and can not be switched off, see BORG_ASSERT_ID.
+                            fut = pool.submit(
+                                self.repo_objs.parse,
+                                chunk_id,
+                                encrypted_data,
+                                decompress=True,
+                                ro_type=ROBJ_DONTCARE,
+                                assert_id_place="verify_data",
+                            )
+                            pending.append((chunk_id, fut))
+                            if len(pending) >= max_in_flight:
+                                consume_verify_result(*pending.popleft())
+                        while pending:
+                            if sig_int:
+                                break
+                            consume_verify_result(*pending.popleft())
+                    else:
+                        for chunk_id, encrypted_data in zip(chunk_ids, self.repository.get_many(chunk_ids)):
+                            if sig_int:
+                                break
+                            pi.show()
+                            verified += 1
+                            try:
+                                # we must decompress, so it'll call assert_id() in there.
+                                # this is the audit that re-certifies the id/content invariant, so it reads at its
+                                # own place, which always verifies and can not be switched off, see BORG_ASSERT_ID.
+                                meta, _ = self.repo_objs.parse(
+                                    chunk_id,
+                                    encrypted_data,
+                                    decompress=True,
+                                    ro_type=ROBJ_DONTCARE,
+                                    assert_id_place="verify_data",
+                                )
+                                if meta["type"] == ROBJ_ARCHIVE_META:
+                                    archive_meta_ids.add(chunk_id)
+                            except IntegrityErrorBase as integrity_error:
+                                self.error_found = True
+                                errors += 1
+                                logger.error("chunk %s, integrity error: %s", bin_to_hex(chunk_id), integrity_error)
+                                defect_chunks.append(chunk_id)
+                                untrusted_pack_ids.add(pack_id)
+                except Repository.PackNotFound:
+                    # the pack is gone, thus every chunk the index places in it is lost. get_many() loads the
+                    # whole pack for the first chunk, so it raises before any chunk of this pack was read.
+                    # one error line for the pack, the chunk ids at debug level: a pack holds thousands of them.
+                    self.error_found = True
+                    untrusted_pack_ids.add(pack_id)
+                    lost = len(chunk_ids)
+                    errors += lost
+                    verified += lost  # they are not read, but they are accounted for, like a failed read
+                    logger.error("pack %s is missing, %d chunks are lost.", bin_to_hex(pack_id), lost)
+                    for missing_id in chunk_ids:
+                        logger.debug("chunk %s: pack %s is missing.", bin_to_hex(missing_id), bin_to_hex(pack_id))
+                    pi.show(increase=lost)
+                finally:
+                    if pending:
+                        running = []
+                        for _, fut in pending:
+                            if not fut.cancel():
+                                running.append(fut)
+                        if running:
+                            concurrent.futures.wait(running)
+                # this pack is done: drop it, the cache would else keep PACK_READER_CACHE_SIZE whole packs
+                # of which none is read again, and the retries below must really re-read from the store.
+                self.repository.clear_pack_cache()
+                if sig_int:
+                    break
         pi.finish()
         if defect_chunks:
             if self.repair:

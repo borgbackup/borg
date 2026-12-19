@@ -678,7 +678,7 @@ def sizeof_fmt(num, suffix="B", units=None, power=None, sep="", precision=2, sig
     fmt = "{0:{1}.{2}f}{3}{4}{5}"
     prec = 0
     for i, unit in enumerate(units[:-1]):
-        if abs(round(num, precision)) < power:
+        if abs(round(num, prec)) < power:
             break
         num /= float(power)
         prec = precision

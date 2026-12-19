@@ -108,6 +108,7 @@ class PlaintextKey(KeyBase):
     logically_encrypted = False
     encrypts = False
     has_secret_key = False  # unkeyed sha256 chunk ids, no key material at all
+    decrypt_thread_safe: bool = True  # decrypt() only slices the envelope
 
     @classmethod
     def create(cls, repository, args, **kw):

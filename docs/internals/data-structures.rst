@@ -269,7 +269,8 @@ Compaction
   (data loss!)
 - really delete the soft-deleted archives (unless objects are missing - then
   they are kept, so ``borg undelete`` stays possible until ``borg check
-  --repair`` has run)
+  --repair`` has run - or the all-packs gate leaves the repository untouched,
+  which keeps them recoverable, too)
 - free space one pack file at a time - a single object can not be removed from
   a pack file, only a whole pack file can be deleted or rewritten:
 

@@ -37,6 +37,7 @@ class ArchiveGarbageCollector:
         self.archive_series_names = None  # names of the existing archives, set by analyze_archives()
         self.stats = stats  # compute repo space usage before/after - lists all repo objects, can be slow.
         self.threshold = threshold  # rewrite a mixed pack only when its wasted-bytes fraction reaches this percent
+        self.worth_reclaiming = False  # set by compact_packs(): did the all-packs gate let compaction act?
         self.dry_run = dry_run
         self.store_changed = False  # True once compact_packs() has changed the store (and its index)
 
@@ -45,7 +46,7 @@ class ArchiveGarbageCollector:
         logger.info("Starting compaction / garbage collection...")
         self.chunks = self.get_repository_chunks()
         logger.info("Computing object IDs used by archives...")
-        (self.missing_chunks, self.total_files, self.total_size, self.archives_count) = self.analyze_archives()
+        self.missing_chunks, self.total_files, self.total_size, self.archives_count = self.analyze_archives()
         self.report_and_delete()
         if not self.dry_run:
             if self.store_changed:
@@ -201,17 +202,12 @@ class ArchiveGarbageCollector:
             # the repo is damaged: keep the soft-deleted archives so "borg undelete" stays possible
             # until "borg check --repair" has run.
             self.mark_soft_deleted_used()
-        elif not self.dry_run:
-            logger.info("Cleaning archives directory from soft-deleted archives...")
-            archive_infos = self.manifest.archives.list(sort_by=["ts"], deleted=True)
-            for archive_info in archive_infos:
-                name, id, hex_id = archive_info.name, archive_info.id, bin_to_hex(archive_info.id)
-                try:
-                    self.manifest.archives.nuke_by_id(id)
-                except self.repository.ObjectNotFound:
-                    logger.warning(f"Soft-deleted archive {name} {hex_id} not found.")
 
+        # collect the soft-deleted archives while the chunk index is loaded (listing them needs it),
+        # but only delete them once compaction decided whether it is worth acting at all.
+        soft_deleted = [] if self.missing_chunks else self.manifest.archives.list(sort_by=["ts"], deleted=True)
         repo_size_before, repo_size_after = self.compact_packs()
+        self.cleanup_soft_deleted_archives(soft_deleted)
 
         if self.stats:
             deduplicated_size = sum(
@@ -233,6 +229,29 @@ class ArchiveGarbageCollector:
                 logger.info(
                     f"Compaction saved " f"{format_file_size(repo_size_before - repo_size_after, precision=0)}."
                 )
+
+    def cleanup_soft_deleted_archives(self, archive_infos):
+        """Really delete the soft-deleted archives, unless compaction is not worth its cost.
+
+        Below the all-packs gate nothing is reclaimed from the packs, so keeping the
+        soft-deleted archives recoverable with "borg undelete" costs no space - and the
+        gate promises to leave the repository untouched, so it must not destroy that.
+        """
+        if self.missing_chunks or not self.worth_reclaiming or not archive_infos:
+            return  # keep them, so "borg undelete" stays possible
+        if self.dry_run:
+            logger.info(
+                f"Would delete {len(archive_infos)} soft-deleted archive(s), "
+                'so "borg undelete" would no longer be possible.'
+            )
+            return
+        logger.info("Cleaning archives directory from soft-deleted archives...")
+        for archive_info in archive_infos:
+            name, id, hex_id = archive_info.name, archive_info.id, bin_to_hex(archive_info.id)
+            try:
+                self.manifest.archives.nuke_by_id(id)
+            except self.repository.ObjectNotFound:
+                logger.warning(f"Soft-deleted archive {name} {hex_id} not found.")
 
     def mark_soft_deleted_used(self):
         """Flag every chunk of the soft-deleted archives F_USED, so compaction keeps them.
@@ -447,6 +466,7 @@ class ArchiveGarbageCollector:
         # all pack bytes; freeing less does not justify the whole-index rewrite.
         reclaimable_total = sum(pack_reclaim.values())
         worth_reclaiming = repo_size_before > 0 and 100 * reclaimable_total / repo_size_before >= self.threshold / 5
+        self.worth_reclaiming = worth_reclaiming
         if not worth_reclaiming:
             # the tiny packs that are not dropped or rewritten for their superseded duplicates are merge candidates.
             drop_packs, rewrite_packs, pack_reclaim = set(), set(), {}
@@ -576,8 +596,7 @@ class CompactMixIn:
     def build_parser_compact(self, subparsers, common_parser, mid_common_parser):
         from ._common import process_epilog
 
-        compact_epilog = process_epilog(
-            """
+        compact_epilog = process_epilog("""
             Free repository space by deleting unused chunks.
 
             ``borg compact`` analyzes all existing archives to determine which repository
@@ -615,7 +634,8 @@ class CompactMixIn:
             - All-packs gate: it drops or rewrites packs only when the space they would free
               reaches ``--threshold`` divided by 5 percent (2% at the default threshold) of the
               total pack size. Below that floor it leaves the repository (and the chunk index)
-              untouched. Use ``--threshold 0`` to disable the gate and always compact.
+              untouched - soft-deleted archives included, so they stay recoverable with
+              ``borg undelete``. Use ``--threshold 0`` to disable the gate and always compact.
             - Tiny-pack merging: incremental backups tend to leave one small, fully-used pack per
               run. ``borg compact`` combines such tiny packs into larger ones, but only once their
               combined size is large enough to fill at least one full-size pack, so a merge always
@@ -635,8 +655,7 @@ class CompactMixIn:
 
             With ``--stats``, borg additionally reports the on-disk size of the pack files
             before and after compaction (the reported compression factor is based on that size).
-            """
-        )
+            """)
         subparser = ArgumentParser(parents=[common_parser], description=self.do_compact.__doc__, epilog=compact_epilog)
         subparsers.add_subcommand("compact", subparser, help="compact the repository")
         subparser.add_argument(

@@ -46,7 +46,7 @@ class ArchiveGarbageCollector:
         logger.info("Starting compaction / garbage collection...")
         self.chunks = self.get_repository_chunks()
         logger.info("Computing object IDs used by archives...")
-        self.missing_chunks, self.total_files, self.total_size, self.archives_count = self.analyze_archives()
+        (self.missing_chunks, self.total_files, self.total_size, self.archives_count) = self.analyze_archives()
         self.report_and_delete()
         if not self.dry_run:
             if self.store_changed:
@@ -596,7 +596,8 @@ class CompactMixIn:
     def build_parser_compact(self, subparsers, common_parser, mid_common_parser):
         from ._common import process_epilog
 
-        compact_epilog = process_epilog("""
+        compact_epilog = process_epilog(
+            """
             Free repository space by deleting unused chunks.
 
             ``borg compact`` analyzes all existing archives to determine which repository
@@ -655,7 +656,8 @@ class CompactMixIn:
 
             With ``--stats``, borg additionally reports the on-disk size of the pack files
             before and after compaction (the reported compression factor is based on that size).
-            """)
+            """
+        )
         subparser = ArgumentParser(parents=[common_parser], description=self.do_compact.__doc__, epilog=compact_epilog)
         subparsers.add_subcommand("compact", subparser, help="compact the repository")
         subparser.add_argument(

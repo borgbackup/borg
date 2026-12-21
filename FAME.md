@@ -1,11 +1,11 @@
 # Contributors
 
-381 people have contributed to Borg, with 11,705 commits in total.
+382 people have contributed to Borg, with 11,717 commits in total.
 Thanks to everyone who helped!
 
 ![Contributors by commit count](FAME.svg)
 
-Generated on 2026-12-14 by `scripts/fame.py`, which computes the statistics with
+Generated on 2026-12-21 by `scripts/fame.py`, which computes the statistics with
 [git-fame](https://github.com/casperdcl/git-fame), from the `master` branch
 only - commits that exist solely on other branches or in unmerged pull requests
 are not counted.
@@ -21,12 +21,12 @@ show up there, so the number understates early contributions.  Generated files
 
 | Contributor | Commits | Lines | Files |
 |:---|---:|---:|---:|
-| Thomas Waldmann | 7,933 | 108,441 | 534 |
+| Thomas Waldmann | 7,935 | 108,448 | 534 |
 | Marian Beermann | 1,140 | 7,523 | 156 |
 | Jonas Borgström | 560 | 941 | 38 |
 | Mrityunjay Raj | 319 | 15,823 | 117 |
 | Antoine Beaupré | 285 | 437 | 33 |
-| dependabot[bot] | 75 | 48 | 14 |
+| dependabot[bot] | 77 | 48 | 14 |
 | Andrey Bienkowski | 72 | 200 | 16 |
 | Ted Lawson | 71 | 4,356 | 39 |
 | Thalian | 63 | 560 | 28 |
@@ -40,7 +40,8 @@ show up there, so the number understates early contributions.  Generated files
 | anarcat | 24 | 33 | 4 |
 | Hugo Wallenburg | 23 | 1,101 | 11 |
 | Michael Hanselmann | 22 | 71 | 3 |
-| ThomasWaldmann | 20 | 186 | 1 |
+| ThomasWaldmann | 21 | 187 | 1 |
+| TW | 18 | 0 | 0 |
 | Björn Ketelaars | 17 | 28 | 4 |
 | SanskritFritz | 17 | 0 | 0 |
 | Lee Bousfield | 14 | 157 | 9 |
@@ -50,7 +51,6 @@ show up there, so the number understates early contributions.  Generated files
 | Elmar Hoffmann | 12 | 89 | 6 |
 | Jürg Rast | 12 | 53 | 10 |
 | Ronny Pfannschmidt | 12 | 20 | 4 |
-| TW | 12 | 0 | 0 |
 | mh4ckt3mh4ckt1c4s | 11 | 0 | 0 |
 | Teemu Toivanen | 10 | 14 | 2 |
 | finefoot | 10 | 12 | 3 |
@@ -133,7 +133,7 @@ show up there, so the number understates early contributions.  Generated files
 | Ken Kundert | 2 | 149 | 4 |
 | trxvorr | 2 | 103 | 7 |
 | Syed Ali Ghazi Ejaz | 2 | 89 | 4 |
-| David Rambo | 2 | 87 | 3 |
+| David Rambo | 2 | 80 | 3 |
 | Soumik Dutta | 2 | 74 | 3 |
 | Divyansh Agrawal | 2 | 43 | 4 |
 | Eric Wolf | 2 | 38 | 3 |
@@ -212,6 +212,7 @@ show up there, so the number understates early contributions.  Generated files
 | Uriel | 1 | 30 | 1 |
 | Vedant Patel | 1 | 30 | 3 |
 | Nic Donaldson | 1 | 26 | 1 |
+| karma | 1 | 24 | 2 |
 | vancheese | 1 | 24 | 8 |
 | Sitaram Chamarty | 1 | 23 | 1 |
 | Jonathan Zacsh | 1 | 21 | 1 |

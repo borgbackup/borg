@@ -28,6 +28,9 @@ CPU client:
       256 KiB on; see ``BORG_BLAKE3_MT_THRESHOLD``.
     - ``borg create`` hands each finished pack file to a background thread, so
       hashing and storing a pack overlaps with processing the next one.
+    - chunk decryption and decompression run multi-threaded by default (using at
+      most 4 workers) when reading archives (e.g. ``borg extract``) and during
+      ``borg check --verify-data``; see ``BORG_EXTRACT_WORKERS``.
 
     Especially higher zlib and lzma compression levels use significant amounts
     of CPU cycles. Crypto might be cheap on the CPU (if hardware-accelerated) or

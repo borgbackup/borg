@@ -868,6 +868,15 @@ class HelpMixIn:
                 rather have the smaller archive, or if borg has to share the cpu with other work.
                 Single-threaded can even be faster on data zstd races through anyway, e.g.
                 already-compressed/incompressible data or long-repeat data like VM images.
+            BORG_EXTRACT_WORKERS
+                When set to a numeric value, use that many threads to decrypt and decompress chunks
+                concurrently when reading archives (e.g. ``borg extract``, ``borg export-tar``,
+                ``borg diff``, ``borg recreate``) and during ``borg check --verify-data``
+                (default: the cpu count, but at most 4). If it is unset or empty, the default is
+                used. 0 or 1 means single-threaded.
+                The look-ahead queue holds at most twice as many chunks as workers.
+                Multi-threading applies when reading more than one chunk with a key mode whose
+                decryption is thread-safe (all borg 2 modes).
             BORG_FASTCDC_KERNEL / BORG_BUZHASH64_KERNEL
                 Select the scan kernel the ``fastcdc`` / ``buzhash64`` chunker uses. Accepted values
                 are ``avx512``, ``avx2``, ``neon``, ``blockwise`` and ``scalar``.

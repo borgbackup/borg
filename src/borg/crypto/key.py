@@ -409,6 +409,10 @@ class KeyBase:
     # "borg repo-info" can show it. Only set for keys that have a passphrase at all (see FlexiKey).
     empty_passphrase = False
 
+    # Whether decrypt() may be called concurrently from multiple threads. Defaults to False
+    # conservatively because legacy AESKeyBase shares a mutable self.cipher / EVP_CIPHER_CTX.
+    decrypt_thread_safe: bool = False
+
     def __init__(self, repository):
         self.TYPE_STR = bytes([self.TYPE])
         self.repository = repository
@@ -1103,6 +1107,7 @@ class MACKeyBase(KeyBase):
 
     encrypts = False  # these modes only tag the data, they do not encrypt it
     IDHASH_IN_ENC_NAME = True  # the hash is what protects the data here, see key_creator
+    decrypt_thread_safe: bool = True  # stateless MAC computation
 
     # TYPE + reserved + tag. reserved is currently always zero; it is authenticated by the tag,
     # so it can carry a format flag later without changing the envelope size.
@@ -1338,6 +1343,7 @@ class AEADKeyBase(KeyBase):
     CIPHERSUITE: Callable = None  # override in subclass
 
     logically_encrypted = True
+    decrypt_thread_safe: bool = True  # decrypt() creates a fresh cipher instance per call
 
     MAX_IV = 2**48 - 1
 

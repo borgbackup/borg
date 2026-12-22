@@ -851,6 +851,30 @@ def test_prune_allows_redundant_rules(archivers, request, backup_files, hourly, 
     assert {a["name"] for a in archives} == ({"old", "recent"} if keep_old else {"recent"})
 
 
+@pytest.mark.parametrize(
+    "yearly,oldest_rule", [("0m", "monthly"), ("1m", "monthly"), ("3m", "yearly"), ("1y", "yearly"), ("1", "yearly")]
+)
+def test_prune_redundant_interval_keeps_oldest(archivers, request, backup_files, yearly, oldest_rule):
+    archiver = request.getfixturevalue(archivers)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    _create_archive_ts(archiver, backup_files, "old", 2025, 11, 5)
+    _create_archive_ts(archiver, backup_files, "recent", 2025, 11, 20)
+    prune_args = ("--from=2026-02-01T00:00:00+00:00", "--keep-monthly=3m")
+    output = json.loads(prune_ungrouped(archiver, "--json", "--dry-run", *prune_args))
+    kept = {a["name"] for a in output["archives"] if a["kept"]}
+    assert kept == {"old", "recent"}
+
+    prune_args += (f"--keep-yearly={yearly}",)
+    output = json.loads(prune_ungrouped(archiver, "--json", "--dry-run", *prune_args))
+    assert {a["name"] for a in output["archives"] if a["kept"]} == kept
+    old = next(a for a in output["archives"] if a["name"] == "old")
+    assert old["kept_oldest"] and old["keep_rule"] == oldest_rule
+
+    prune_ungrouped(archiver, *prune_args)
+    archives = json.loads(cmd(archiver, "repo-list", "--json"))["archives"]
+    assert {a["name"] for a in archives} == kept
+
+
 @pytest.mark.parametrize("lo_val,hi_val", [("7d", "14d"), ("7d", "-1"), ("1", "-1"), ("7d", "all"), ("1", "all")])
 def test_prune_does_not_warn_on_normal_interval_flags(archivers, request, lo_val, hi_val):
     archiver = request.getfixturevalue(archivers)

@@ -342,13 +342,20 @@ class PruneMixIn:
         # `previously_kept` parameter prevents later (coarser-grained) rules
         # from double-counting archives already retained by earlier rules.
         active_rules = [(rule, keep_args[rule.key]) for rule in PRUNING_RULES if rule.key in keep_args]
+        if not active_rules:
+            return keep
+        oldest_rule, oldest_value = active_rules[-1]
+        if isinstance(oldest_value, timedelta):
+            oldest_rule, _ = max(
+                (item for item in reversed(active_rules) if isinstance(item[1], timedelta)), key=lambda item: item[1]
+            )
         for rule, n_or_interval in active_rules:
             keep |= prune(
                 archives=candidate_archives,
                 rule=rule,
                 n_or_interval=n_or_interval,
                 base_timestamp=base_timestamp,
-                keep_oldest=rule == active_rules[-1][0],
+                keep_oldest=rule == oldest_rule,
                 previously_kept=frozenset(keep),
             )
 
@@ -475,12 +482,13 @@ class PruneMixIn:
         The ``--keep-13weekly`` and ``--keep-3monthly`` rules are two different
         strategies for keeping archives every quarter year.
 
-        The oldest archive is kept as long as the coarsest retention rule covers it --
-        ``--keep-yearly=3`` will keep the oldest archive if it couldn't otherwise find
-        three candidates, ``--keep-yearly=5y`` will keep the oldest archive as long as
-        it is at or within the 5y interval. This is useful for rolling tiered backup
-        schemes, where the earliest backup in a retention window should survive until
-        the next tier's interval naturally replaces it.
+        If the coarsest retention rule is count-based, it keeps the oldest archive
+        when the retention count has not been reached -- for example, ``--keep-yearly=3``
+        will keep it if it couldn't otherwise find three candidates. If the coarsest
+        rule is interval-based, the oldest archive is kept if it is within the
+        longest retention interval. This is useful for rolling tiered backup schemes,
+        where the earliest backup in a retention window should survive until the next
+        tier's interval naturally replaces it.
 
         When using interval-based pruning with multiple ``--keep-*`` options, be aware
         of potentially overlapping retention rules. For example, the retention policy

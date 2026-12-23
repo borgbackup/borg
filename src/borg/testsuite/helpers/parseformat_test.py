@@ -567,6 +567,9 @@ def test_parse_timestamp():
         (10**24, "1.00 YB"),  # yottabytes
         (-1, "-1 B"),  # negative value
         (-1010, "-1.01 kB"),  # negative value with rounding
+        (999.4, "999 B"),
+        (999.6, "1.00 kB"),
+        (-999.6, "-1.00 kB"),
     ],
 )
 def test_file_size(size, fmt):

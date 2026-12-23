@@ -293,12 +293,13 @@ You can specify recursion roots either on the command line or in a patternfile::
 
 patternfile.lst::
 
-    # note that excludes use fm: by default and patternfiles use sh: by default.
-    # therefore, we need to specify fm: to have the same exact behavior.
+    # note that excludes use fm: and ! (no-recurse) by default, whereas
+    # patternfiles use sh: by default.
+    # therefore, we need to specify P fm and ! to have the same exact behavior.
     P fm
     R /home/bobby
     R /home/susan
-    - home/bobby/junk
+    ! home/bobby/junk
 
 This allows you to share the same patterns between multiple repositories
 without needing to specify them on the command line.

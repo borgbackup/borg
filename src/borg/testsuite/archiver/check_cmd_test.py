@@ -2758,3 +2758,25 @@ def test_check_max_duration_used_up_by_the_repository_check(archiver, monkeypatc
     assert "Skipping the archive check: the repository check used up --max-duration." in output
     assert "Starting archive consistency check" not in output
     assert archive_records(archiver) == {}
+
+
+def test_check_archives_gathers_metadata(archiver):
+    # checking archives gathers archive metadata and item_ptrs in batches rather than loading whole packs
+    # or doing one store roundtrip per object.
+    check_cmd_setup(archiver)
+    with KeyedRepository(archiver.repository_path, exclusive=True) as repository:
+        repository.chunks  # build the chunk index now so index/ loads are not counted below.
+        gathers_before = repository.store.stats["gather_calls"]
+        pack_loads = []
+        orig_load = repository.store.load
+
+        def tracking_load(key, *args, **kwargs):
+            if key.startswith("packs/"):
+                pack_loads.append(key)
+            return orig_load(key, *args, **kwargs)
+
+        repository.store.load = tracking_load
+        assert ArchiveChecker().check(repository, verify_data=False, repair=False, sort_by="ts", format="{archive}")
+        # 1 gather for manifest.archives.list(), 1 for rebuild_archives(), plus item_ptrs + items per archive.
+        assert repository.store.stats["gather_calls"] - gathers_before >= 6
+        assert pack_loads == []

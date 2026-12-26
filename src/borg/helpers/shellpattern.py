@@ -68,7 +68,37 @@ def translate(pat, match_end=r"\Z"):
     return "(?ms)" + res + match_end
 
 
-def _parse_braces(pat):
+def _character_class_indices(pat):
+    """Return the set of indices in `pat` that belong to a ``[...]`` character class.
+
+    Braces and commas inside a character class are literal class members
+    (e.g. ``[{]`` matches a literal "{"), so they must not be treated as
+    alternative-group syntax. The class parsing mirrors the one in
+    `translate`: a leading "!" negates the class, a "]" right after the
+    opening bracket (or after "!") is a literal member, and an unterminated
+    "[" is a literal character rather than a class.
+    """
+    indices = set()
+    n = len(pat)
+    i = 0
+    while i < n:
+        if pat[i] == "[":
+            j = i + 1
+            if j < n and pat[j] == "!":
+                j += 1
+            if j < n and pat[j] == "]":
+                j += 1
+            while j < n and pat[j] != "]":
+                j += 1
+            if j < n:
+                indices.update(range(i, j + 1))
+                i = j + 1
+                continue
+        i += 1
+    return indices
+
+
+def _parse_braces(pat, class_indices=frozenset()):
     """Return the index pairs of matched braces in `pat` as a list of tuples.
 
     The dictionary's keys are the indices corresponding to opening braces. Initially,
@@ -88,6 +118,8 @@ def _parse_braces(pat):
     pairs: dict[int, int] = dict()
 
     for idx, c in enumerate(pat):
+        if idx in class_indices:
+            continue
         if c == "{":
             if idx == 0 or pat[idx - 1] != "\\":
                 # Opening brace is not escaped.
@@ -113,8 +145,9 @@ def _translate_alternatives(pat):
     Returns the translated pattern and the set of indices of the "(", "|" and ")" characters
     that were generated here, so they can be told apart from literal ones in the pattern.
     """
-    # Parse pattern for paired braces.
-    brace_pairs = _parse_braces(pat)
+    # Parse pattern for paired braces, ignoring braces inside character classes.
+    class_indices = _character_class_indices(pat)
+    brace_pairs = _parse_braces(pat, class_indices)
 
     pat_list = list(pat)  # Convert to list in order to subscript characters.
     group_chars = set()
@@ -126,6 +159,8 @@ def _translate_alternatives(pat):
         commas = 0
 
         for i in range(opening + 1, closing):  # Convert non-escaped commas to pipes.
+            if i in class_indices:
+                continue
             if pat_list[i] == ",":
                 if i == opening or pat_list[i - 1] != "\\":
                     pat_list[i] = "|"

@@ -82,6 +82,15 @@ def check(path, pattern):
         ("(foo", ["(foo"]),
         ("foo|bar", ["foo|bar", "foo{|,_}bar"]),
         ("foo{a|b}", ["foo{a|b}"]),
+        # Braces and commas inside a character class are literal class members,
+        # not alternative-group syntax.
+        ("{a,b}", ["[{]a,b[}]"]),
+        ("{", ["[{a,b}]"]),
+        (",", ["[{a,b}]", "{x,[,]}", "{a,[b,c]}"]),
+        ("}", ["[{a,b}]", "{[}],a}"]),
+        ("x", ["{x,[,]}"]),
+        ("a", ["{[}],a}", "{a,b[}]}"]),
+        ("b}", ["{a,b[}]}"]),
     ],
 )
 def test_match(path, patterns):
@@ -125,6 +134,13 @@ def test_match(path, patterns):
         ("foobar", ["foo|bar"]),
         ("bar", ["foo|bar"]),
         ("fooa", ["foo{a|b}"]),
+        # Braces and commas inside a character class are literal class members,
+        # not alternative-group syntax.
+        ("(a", ["[{]a,b[}]"]),
+        ("b)", ["[{]a,b[}]"]),
+        ("(", ["[{a,b}]"]),
+        ("|", ["[{a,b}]", "{x,[,]}", "{a,[b,c]}"]),
+        ("{a,b}", ["[{a,b}]"]),
     ],
 )
 def test_mismatch(path, patterns):

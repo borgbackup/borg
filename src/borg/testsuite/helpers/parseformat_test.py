@@ -380,6 +380,9 @@ def test_canonical_path_unicode_normalization(monkeypatch):
         "foobar",
         # Placeholders
         "foobar-{now}",
+        # ":" is allowed inside a name, e.g. in the ISO-8601 timestamp {now} expands to
+        "2022-12-10T20:47:42",
+        "my:archive",
     ],
 )
 def test_archivename_ok(name):
@@ -408,6 +411,9 @@ def test_archivename_ok(name):
         # Contains surrogate escapes
         "foo\udc80bar",
         "foo\udcffbar",
+        # A leading ":" is left over from the borg 1.x repo::archive syntax
+        ":foo",
+        "::foo",
     ],
 )
 def test_archivename_invalid(name):

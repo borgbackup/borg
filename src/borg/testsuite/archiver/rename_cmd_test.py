@@ -1,3 +1,5 @@
+import json
+
 from ...constants import *  # NOQA
 from ...manifest import Manifest
 from ...repository import Repository
@@ -26,3 +28,14 @@ def test_rename(archivers, request):
         assert manifest.archives.count() == 2
         assert manifest.archives.exists("test.3")
         assert manifest.archives.exists("test.4")
+
+
+def test_rename_to_name_from_placeholder_with_leading_colon(archivers, request, monkeypatch):
+    archiver = request.getfixturevalue(archivers)
+    create_regular_file(archiver.input_path, "file1", size=1024 * 80)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    cmd(archiver, "create", "test", "input")
+    monkeypatch.setenv("BORG_HOSTNAME", ":evil")
+    output = cmd(archiver, "rename", "test", "{hostname}", fork=True, exit_code=4)
+    assert 'archive name must not start with ":"' in output
+    assert json.loads(cmd(archiver, "repo-list", "--json"))["archives"][0]["name"] == "test"

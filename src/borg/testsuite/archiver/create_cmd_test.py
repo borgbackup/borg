@@ -1123,6 +1123,29 @@ def test_hostname_and_username_override(archivers, request, monkeypatch):
     assert archive["username"] == "bar_user"
 
 
+def test_archive_name_from_placeholder_with_leading_colon(archivers, request, monkeypatch):
+    # a placeholder is expanded after the argument was parsed, so the expanded name has to be
+    # checked again - otherwise {hostname} could bring in a name starting with a colon.
+    archiver = request.getfixturevalue(archivers)
+    create_regular_file(archiver.input_path, "file1", size=1024 * 80)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    monkeypatch.setenv("BORG_HOSTNAME", ":evil")
+    output = cmd(archiver, "create", "{hostname}-{user}", "input", fork=True, exit_code=4)
+    assert 'archive name must not start with ":"' in output
+    assert json.loads(cmd(archiver, "repo-list", "--json"))["archives"] == []
+
+
+def test_archive_name_from_placeholder_ok(archivers, request):
+    # a name that comes from a placeholder and has colons inside it must still work
+    archiver = request.getfixturevalue(archivers)
+    create_regular_file(archiver.input_path, "file1", size=1024 * 80)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    cmd(archiver, "create", "{now}", "input")
+    name = json.loads(cmd(archiver, "repo-list", "--json"))["archives"][0]["name"]
+    assert "T" in name  # the {now} placeholder, e.g. 2026-12-26T13:53:31
+    cmd(archiver, "info", name)
+
+
 def test_create_topical(archivers, request):
     archiver = request.getfixturevalue(archivers)
     create_regular_file(archiver.input_path, "file1", size=1024 * 80)

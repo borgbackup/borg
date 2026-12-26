@@ -38,6 +38,7 @@ try:
     from ..helpers import add_warning, BorgWarning, BackupWarning
     from ..helpers import format_file_size
     from ..helpers import remove_surrogates, text_to_json
+    from ..helpers import check_archive_name
     from ..helpers import DatetimeWrapper, replace_placeholders
     from ..helpers.argparsing import flatten_namespace, ArgumentTypeError, ArgumentParser, SUPPRESS
     from ..helpers import is_slow_msgpack, is_supported_msgpack, sysinfo
@@ -410,10 +411,12 @@ class Archiver(
             replace_placeholders.override("now", DatetimeWrapper(args.timestamp))
             replace_placeholders.override("utcnow", DatetimeWrapper(args.timestamp.astimezone(UTC)))
             args.location = args.location.with_timestamp(args.timestamp)
-        for name in "name", "other_name", "newname", "comment":
+        for name in "name", "other_name", "newname":
             value = getattr(args, name, None)
             if value is not None:
-                setattr(args, name, replace_placeholders(value))
+                setattr(args, name, check_archive_name(replace_placeholders(value)))
+        if getattr(args, "comment", None) is not None:
+            args.comment = replace_placeholders(args.comment)
         for name in ("match_archives",):  # lists
             value = getattr(args, name, None)
             if value:

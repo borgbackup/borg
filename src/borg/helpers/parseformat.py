@@ -1014,6 +1014,24 @@ def tag_validator(text):
     return validated_text
 
 
+ARCHIVE_NAME_COLON_ERROR = (
+    'archive name must not start with ":", give the bare name, e.g. "my-archive" instead of "::my-archive"'
+)
+
+
+def check_archive_name(name):
+    """Reject an archive name starting with ":", which is left over from the borg 1.x repo::archive syntax.
+
+    A name like that becomes part of the archive name and no name pattern can match it afterwards,
+    because those are matched against the name as it is stored. This is checked twice: when the CLI
+    argument is parsed, and again after the placeholders are expanded, because a placeholder such as
+    {hostname} can expand to a value starting with a colon.
+    """
+    if name.startswith(":"):
+        raise ArgumentTypeError(ARCHIVE_NAME_COLON_ERROR)
+    return name
+
+
 def archivename_validator(text):
     # we make sure that the archive name can be used as directory name (for borg mount)
     MAX_PATH = 260  # Windows default. Since Win10, there is a registry setting LongPathsEnabled to get more.
@@ -1032,7 +1050,7 @@ def archivename_validator(text):
         invalid_chars=invalid_chars,
         no_blanks=True,
     )
-    return validate_text(text)
+    return check_archive_name(validate_text(text))
 
 
 class BaseFormatter(metaclass=abc.ABCMeta):

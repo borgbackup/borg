@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from ...helpers.time import safe_ns, safe_s, safe_timestamp, SUPPORT_32BIT_PLATFORMS, calculate_relative_offset
 from ...helpers.time import format_time, format_time_ns, OutputTimestamp
 from ...helpers.time import ns_to_pax_time, pax_time_to_ns, parse_local_timestamp
+from ...helpers.time import parse_date_pattern_interval, DatePatternError
 from ...helpers import time as time_module
 
 
@@ -119,3 +120,60 @@ def test_parse_local_timestamp_oserror(monkeypatch):
     monkeypatch.setattr(time_module, "datetime", FailingDatetime)
     with pytest.raises(ValueError, match="cannot convert 1970-01-02T00:00:00 to local time"):
         parse_local_timestamp("1970-01-02T00:00:00")
+
+
+@pytest.mark.parametrize(
+    "expr, start, end",
+    [
+        # ISO weeks: monday to the next monday
+        ("2026-W12Z", "2026-03-16T00:00:00+00:00", "2026-03-23T00:00:00+00:00"),
+        ("2026-W01Z", "2025-12-29T00:00:00+00:00", "2026-01-05T00:00:00+00:00"),  # starts in previous year
+        ("2027-W01Z", "2027-01-04T00:00:00+00:00", "2027-01-11T00:00:00+00:00"),
+        ("2026-W53Z", "2026-12-28T00:00:00+00:00", "2027-01-04T00:00:00+00:00"),  # ends in next year
+        ("2026-W12-05:00", "2026-03-16T00:00:00-05:00", "2026-03-23T00:00:00-05:00"),  # week 12 at -05:00
+        # DST starts on 2026-03-29 and ends on 2026-10-25, these weeks have 167h / 169h
+        ("2026-W13[Europe/Berlin]", "2026-03-23T00:00:00+01:00", "2026-03-30T00:00:00+02:00"),
+        ("2026-W43[Europe/Berlin]", "2026-10-19T00:00:00+02:00", "2026-10-26T00:00:00+01:00"),
+        # ISO week dates
+        ("2026-W12-1Z", "2026-03-16T00:00:00+00:00", "2026-03-17T00:00:00+00:00"),
+        ("2026-W12-5Z", "2026-03-20T00:00:00+00:00", "2026-03-21T00:00:00+00:00"),
+        ("2026-W12-5T16Z", "2026-03-20T16:00:00+00:00", "2026-03-20T17:00:00+00:00"),
+        ("2026-W12-5T16:30+02:00", "2026-03-20T16:30:00+02:00", "2026-03-20T16:31:00+02:00"),
+        ("2026-W12-5 16:30:15-05:00", "2026-03-20T16:30:15-05:00", "2026-03-20T16:30:16-05:00"),
+        ("2026-W12-5T16:30:15.25Z", "2026-03-20T16:30:15.250+00:00", "2026-03-20T16:30:15.250+00:00"),
+        ("2026-W01-1Z", "2025-12-29T00:00:00+00:00", "2025-12-30T00:00:00+00:00"),
+        ("2026-W13-7[Europe/Berlin]", "2026-03-29T00:00:00+01:00", "2026-03-30T00:00:00+02:00"),
+        # ordinal dates
+        ("2026-001Z", "2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00"),
+        ("2026-203Z", "2026-07-22T00:00:00+00:00", "2026-07-23T00:00:00+00:00"),
+        ("2026-203T16:30:15Z", "2026-07-22T16:30:15+00:00", "2026-07-22T16:30:16+00:00"),
+        ("2026-203-05:00", "2026-07-22T00:00:00-05:00", "2026-07-23T00:00:00-05:00"),
+        ("2024-366Z", "2024-12-31T00:00:00+00:00", "2025-01-01T00:00:00+00:00"),
+        ("2026-088[Europe/Berlin]", "2026-03-29T00:00:00+01:00", "2026-03-30T00:00:00+02:00"),
+    ],
+)
+def test_date_pattern_week_and_ordinal(expr, start, end):
+    interval = tuple(dt.astimezone(timezone.utc) for dt in parse_date_pattern_interval(expr))
+    assert interval == (datetime.fromisoformat(start), datetime.fromisoformat(end))
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "2026-W00",
+        "2026-W54",
+        "2025-W53",  # 2025 has only 52 ISO weeks
+        "2026-W1",
+        "2026-W12-0",
+        "2026-W12-8",
+        "2026-W12T16",  # time without a day
+        "2026-000",
+        "2026-366",  # not a leap year
+        "2024-367",
+        "2026-20",  # month 20, not day 20 of the year
+        "2026-2030",
+    ],
+)
+def test_date_pattern_week_and_ordinal_invalid(expr):
+    with pytest.raises(DatePatternError):
+        parse_date_pattern_interval(expr)

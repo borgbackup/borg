@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
@@ -294,18 +294,20 @@ DATE_PATTERN_RE = r"""
      @(?P<epoch>\d+)(?:\.(?P<epoch_fraction>\d{1,6}))?
    |
      (?P<year>\d{4})
+     (?!(?:-W?\d{2})?[ T])  # a time needs a day
      (?:
-         -(?P<month>\d{2})
+         -(?P<month>\d{2})(?:-(?P<day>\d{2}))?
+       |
+         -W(?P<week>\d{2})(?:-(?P<weekday>\d))?
+       |
+         -(?P<yearday>\d{3})
+     )?
+     (?:
+         [ T](?P<hour>\d{2})
          (?:
-             -(?P<day>\d{2})
+             :(?P<minute>\d{2})
              (?:
-                 [ T](?P<hour>\d{2})
-                 (?:
-                     :(?P<minute>\d{2})
-                     (?:
-                         :(?P<second>\d{2})(?:\.(?P<fraction>\d{1,6}))?
-                     )?
-                 )?
+                 :(?P<second>\d{2})(?:\.(?P<fraction>\d{1,6}))?
              )?
          )?
      )?
@@ -313,6 +315,19 @@ DATE_PATTERN_RE = r"""
   (?P<tz>Z|[+\-]\d\d:\d\d|\[[^]]+\])?
   \Z
 """
+
+
+def build_date_pattern_date(groups: dict) -> date:
+    """Build the first day represented by a date: pattern."""
+    year = int(groups["year"])
+    if groups["week"]:
+        return date.fromisocalendar(year, int(groups["week"]), int(groups["weekday"] or 1))
+    if groups["yearday"]:
+        first_day = date(year, 1, 1) + timedelta(days=int(groups["yearday"]) - 1)
+        if first_day.year != year:
+            raise ValueError(f"day {groups['yearday']} is out of range for year {year}")
+        return first_day
+    return date(year, int(groups["month"] or 1), int(groups["day"] or 1))
 
 
 def build_date_pattern_datetime(groups: dict, tz) -> datetime:
@@ -324,10 +339,11 @@ def build_date_pattern_datetime(groups: dict, tz) -> datetime:
     if groups.get("fraction"):
         microsecond = int((groups["fraction"] + "000000")[:6])
     try:
+        first_day = build_date_pattern_date(groups)
         return datetime(
-            year=int(groups["year"]),
-            month=int(groups.get("month") or 1),
-            day=int(groups.get("day") or 1),
+            year=first_day.year,
+            month=first_day.month,
+            day=first_day.day,
             hour=int(groups.get("hour") or 0),
             minute=int(groups.get("minute") or 0),
             second=second,
@@ -369,8 +385,10 @@ def parse_date_pattern_interval(expr: str) -> tuple[datetime, datetime]:
             return start, start + timedelta(minutes=1)
         if groups["hour"]:
             return start, start + timedelta(hours=1)
-        if groups["day"]:
+        if groups["day"] or groups["weekday"] or groups["yearday"]:
             return start, start + timedelta(days=1)
+        if groups["week"]:
+            return start, start + timedelta(days=7)
         if groups["month"]:
             return start, offset_n_months(start, 1)
         return start, offset_n_months(start, 12)
@@ -382,8 +400,9 @@ def compile_date_pattern(expr: str):
     """
     Compile a date: archive match expression into a timestamp predicate.
 
-    Supported expressions are static calendar timestamps from year to fractional-second precision,
-    optional timezone suffixes (Z, +/-HH:MM, or [Region/City]), and Unix epoch timestamps prefixed with @.
+    Supported expressions are static calendar timestamps from year to fractional-second precision
+    (including ISO weeks, ISO week dates and ordinal dates), optional timezone suffixes (Z, +/-HH:MM,
+    or [Region/City]), and Unix epoch timestamps prefixed with @.
     """
     start, end = parse_date_pattern_interval(expr)
     if start == end:

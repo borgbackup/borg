@@ -50,6 +50,14 @@ class TestLRUCache:
         c["c"] = 4  # evicts the least recently used entry, which is "b" now
         assert set(c.keys()) == {"a", "c"}
 
+    def test_replace_preserves_eviction_order(self):
+        c = LRUCache(2)
+        c["a"] = 1
+        c["b"] = 2
+        c.replace("a", 3)
+        c["c"] = 4  # replace() leaves "a" as the least recently used entry.
+        assert set(c.keys()) == {"b", "c"}
+
     def test_dispose_on_replacement(self):
         disposed = []
         c = LRUCache(2, dispose=disposed.append)

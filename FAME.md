@@ -1,11 +1,11 @@
 # Contributors
 
-382 people have contributed to Borg, with 11,717 commits in total.
+382 people have contributed to Borg, with 11,723 commits in total.
 Thanks to everyone who helped!
 
 ![Contributors by commit count](FAME.svg)
 
-Generated on 2026-12-21 by `scripts/fame.py`, which computes the statistics with
+Generated on 2026-12-28 by `scripts/fame.py`, which computes the statistics with
 [git-fame](https://github.com/casperdcl/git-fame), from the `master` branch
 only - commits that exist solely on other branches or in unmerged pull requests
 are not counted.
@@ -26,7 +26,7 @@ show up there, so the number understates early contributions.  Generated files
 | Jonas Borgström | 560 | 941 | 38 |
 | Mrityunjay Raj | 319 | 15,823 | 117 |
 | Antoine Beaupré | 285 | 437 | 33 |
-| dependabot[bot] | 77 | 48 | 14 |
+| dependabot[bot] | 79 | 48 | 14 |
 | Andrey Bienkowski | 72 | 200 | 16 |
 | Ted Lawson | 71 | 4,356 | 39 |
 | Thalian | 63 | 560 | 28 |
@@ -39,9 +39,9 @@ show up there, so the number understates early contributions.  Generated files
 | Nehalenniæ Oudin | 26 | 47 | 11 |
 | anarcat | 24 | 33 | 4 |
 | Hugo Wallenburg | 23 | 1,101 | 11 |
+| ThomasWaldmann | 22 | 188 | 1 |
 | Michael Hanselmann | 22 | 71 | 3 |
-| ThomasWaldmann | 21 | 187 | 1 |
-| TW | 18 | 0 | 0 |
+| TW | 21 | 0 | 0 |
 | Björn Ketelaars | 17 | 28 | 4 |
 | SanskritFritz | 17 | 0 | 0 |
 | Lee Bousfield | 14 | 157 | 9 |

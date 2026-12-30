@@ -211,6 +211,11 @@ def process_alive(host, pid, thread):
         # this code needs to be revisited to do a sensible thing.
         return True
 
+    return local_pid_alive(pid)
+
+
+def local_pid_alive(pid):
+    """Return whether *pid* is alive."""
     # If the process can be opened (or access is denied because it belongs to
     # another/elevated user), the process is alive.
     handle = _OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
@@ -227,11 +232,6 @@ def process_alive(host, pid, thread):
     if ctypes.get_last_error() == ERROR_ACCESS_DENIED:
         return True
     return False
-
-
-def local_pid_alive(pid):
-    """Return whether *pid* is alive."""
-    raise NotImplementedError
 
 
 def list_mounts():

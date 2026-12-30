@@ -4,7 +4,12 @@ import io
 import pytest
 
 from ...crypto.file_integrity import DetachedIntegrityCheckedFile, FileIntegrityError, IntegrityCheckedFile
-from ...crypto.file_integrity import SHA256FileHashingWrapper, XXH64FileHashingWrapper, SUPPORTED_ALGORITHMS
+from ...crypto.file_integrity import (
+    NoOpFileHashingWrapper,
+    SHA256FileHashingWrapper,
+    XXH64FileHashingWrapper,
+    SUPPORTED_ALGORITHMS,
+)
 from ...crypto.low_level import XXH64
 from ...platform import SyncFile
 
@@ -88,6 +93,17 @@ class TestDetachedIntegrityCheckedFile:
     def test_no_integrity(self, tmpdir, integrity_protected_file):
         tmpdir.join("file.integrity").remove()
         with DetachedIntegrityCheckedFile(integrity_protected_file, write=False) as fd:
+            assert fd.read() == b"foo and bar"
+
+    def test_no_integrity_short_circuits_hashing(self, tmpdir, integrity_protected_file, monkeypatch):
+        tmpdir.join("file.integrity").remove()
+
+        def fail_sha256(*args, **kwargs):
+            raise AssertionError("sha256 should not be called when no integrity data is present")
+
+        monkeypatch.setattr(hashlib, "sha256", fail_sha256)
+        with DetachedIntegrityCheckedFile(integrity_protected_file, write=False) as fd:
+            assert isinstance(fd.hasher, NoOpFileHashingWrapper)
             assert fd.read() == b"foo and bar"
 
 

@@ -339,7 +339,7 @@ SCRUB_ENV_NAMES = (
 )
 
 # Values scrubbed from os.environ, kept in process memory for get_env_var() and restored at exit.
-_scrubbed_env = {}
+_scrubbed_env: dict[str, str] = {}
 
 
 def get_env_var(name, default=None):
@@ -363,17 +363,31 @@ def _wipe_environ_pointers(names):
         env_ptr = ctypes.c_void_p.in_dll(libc, "environ")
         env_arr = ctypes.cast(env_ptr.value, ctypes.POINTER(ctypes.c_void_p))
     prefixes = tuple(name.encode() + b"=" for name in names)
+    matched = set()
     i = 0
     while env_arr[i]:
         ptr = env_arr[i]
         raw = ctypes.string_at(ptr)
         if raw.startswith(prefixes):
+            # Wipe the string, then unlink its slot below. Unlinking ourselves means unsetenv()
+            # never has to match an already wiped name (which would leave an empty entry in the
+            # environ array on freebsd).
             ctypes.memset(ptr, 0, len(raw))
+            matched.add(i)
         i += 1
+    if matched:
+        # Remove the matched pointers from the NULL-terminated environ array, shifting the rest.
+        read = write = 0
+        while env_arr[read]:
+            if read not in matched:
+                env_arr[write] = env_arr[read]
+                write += 1
+            read += 1
+        env_arr[write] = None
 
 
-def _wipe_environ_linux(names):
-    """Wipe scrubbed variables inside the kernel-provided environment block (Linux)."""
+def _environ_linux_to_wipe(names):
+    """Find scrubbed variables inside the kernel-provided environment block (Linux)."""
     import ctypes
 
     with open("/proc/self/stat", "rb") as fd:
@@ -383,7 +397,7 @@ def _wipe_environ_linux(names):
     env_start = int(fields[50 - 3])
     env_end = int(fields[51 - 3])
     if env_end <= env_start:
-        return
+        return []
     size = env_end - env_start
     region = ctypes.string_at(env_start, size)
     with open("/proc/self/environ", "rb") as fd:
@@ -391,16 +405,18 @@ def _wipe_environ_linux(names):
     # Only write when the computed region is exactly what /proc/self/environ reports, so a wrong
     # address can never be touched.
     if region != proc_environ:
-        return
+        return []
     prefixes = tuple(name.encode() + b"=" for name in names)
+    targets = []
     pos = 0
     while pos < size:
         end = region.find(b"\0", pos)
         if end < 0:
             end = size
         if region[pos:end].startswith(prefixes):
-            ctypes.memset(env_start + pos, 0, end - pos)
+            targets.append((env_start + pos, end - pos))
         pos = end + 1
+    return targets
 
 
 def scrub_environment(names=SCRUB_ENV_NAMES):
@@ -413,10 +429,14 @@ def scrub_environment(names=SCRUB_ENV_NAMES):
     captured = {name: os.environ[name] for name in names if name in os.environ}
     if not captured:
         return captured
+    targets = []
     try:
         if sys.platform.startswith("linux"):
-            _wipe_environ_linux(captured)
+            targets = _environ_linux_to_wipe(captured)
         elif sys.platform == "darwin" or sys.platform.startswith(("freebsd", "netbsd", "openbsd")):
+            # macOS and BSD can free a setenv()-allocated string on unsetenv(), so wipe and unlink
+            # the entries before os.environ.pop() runs; the pop's unsetenv() then finds no matching
+            # entry and only removes the keys from the Python mapping.
             _wipe_environ_pointers(captured)
     except Exception:
         # Wiping is best effort (defense in depth); removing the variables from os.environ below
@@ -425,6 +445,16 @@ def scrub_environment(names=SCRUB_ENV_NAMES):
     for name, value in captured.items():
         _scrubbed_env[name] = value
         os.environ.pop(name, None)
+    if targets:
+        # Linux: pop() unsetenv() already unlinked the entries; overwrite the kernel environment
+        # block to erase the secret bytes still visible through /proc/PID/environ.
+        try:
+            import ctypes
+
+            for address, size in targets:
+                ctypes.memset(address, 0, size)
+        except Exception:
+            logger.debug("Could not wipe process environment block", exc_info=True)
     return captured
 
 

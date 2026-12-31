@@ -2297,6 +2297,8 @@ class Repository:
 
         The new pack is the old pack minus the dropped objects, built via store.defrag; kept objects are
         repointed in the chunk index and dropped objects' chunk index entries are removed.
+        Before copying anything, the source pack's content hash is verified. A pack whose content does
+        not match its name raises IntegrityError and leaves the store and chunk index untouched.
 
         Returns (new_pack_id, dropped_bytes): new_pack_id is None if every byte was dropped, or the
         unchanged pack_id if nothing was dropped; dropped_bytes is the on-disk bytes this rewrite freed
@@ -2362,6 +2364,9 @@ class Repository:
         # or the old pack, so a failed read-back leaves everything unchanged. a span reading back short
         # (defrag raises ReadRangeError) means the pack file is truncated or corrupt.
         if sources:
+            # A pack's name is the store hash of its content. Verifying it before copying closes the case
+            # where an unchecked corrupt pack would otherwise be laundered into a validly named new pack.
+            self._verify_pack_hash(pack_id)
             try:
                 new_pack_id = hex_to_bin(self.store.defrag(sources, algorithm=STORE_HASH_NAME, namespace="packs"))
             except ReadRangeError as e:
@@ -2415,8 +2420,10 @@ class Repository:
         writing its index) are carried into the merged pack too.
 
         Each source pack's index entries are checked for overlap or for claiming bytes past the
-        pack's actual end before anything is written; either means a corrupt index. Raises
-        IntegrityError in that case and leaves the store untouched; repair is "borg check --repair".
+        pack's actual end before anything is written; either means a corrupt index. Each source pack's
+        content hash is verified as well; a pack whose content does not match its name is corrupt.
+        Raises IntegrityError in those cases and leaves the store untouched; repair is
+        "borg check --repair".
 
         Packs are merged one batch at a time, each batch's sources deleted once its merged pack is
         stored and indexed. So a crash or Ctrl-C between batches never destroys the only stored copy
@@ -2453,6 +2460,9 @@ class Repository:
         # validate every remaining pack before writing anything (see docstring).
         for pid in pack_ids:
             check_pack_objects(bin_to_hex(pid), ((offset, size) for offset, _, size in per_pack[pid]), pack_size[pid])
+            # A pack's name is the store hash of its content. Verifying it before copying closes the case
+            # where an unchecked corrupt pack would otherwise be laundered into a validly named merged pack.
+            self._verify_pack_hash(pid)
 
         # greedily batch whole pack files so each output pack stays within max_size, in sorted id
         # order so batch composition is reproducible.
@@ -2502,6 +2512,17 @@ class Repository:
             pi.show(increase=1)
         pi.finish()
 
+    @staticmethod
+    def _pack_hash_mismatch(pack_hex):
+        return IntegrityError(
+            f'pack {pack_hex}: content does not match its name (store hash), run "borg check --repair --verify-data"'
+        )
+
+    def _verify_pack_hash(self, pack_id):
+        pack_hex = bin_to_hex(pack_id)
+        if self.store.hash("packs/" + pack_hex, algorithm=STORE_HASH_NAME) != pack_hex:
+            raise self._pack_hash_mismatch(pack_hex)
+
     def transform_pack(
         self, pack_id, ids, transform, *, validate, chunks=None, before_change=None, untrusted_pack_ids=frozenset()
     ):
@@ -2521,11 +2542,12 @@ class Repository:
             stored chunk indexes for crash safety (see #9748). Not called when the pack is kept.
         untrusted_pack_ids: passed to superseded_gap_ranges.
 
-        The whole pack file is loaded into memory (bounded by the pack size limit). Gaps (byte ranges
-        no index entry covers) are copied into the new pack, except the superseded duplicates
-        superseded_gap_ranges reports. An overlap between indexed objects, or an object claiming to
-        end past the pack file, means index corruption and raises IntegrityError, before anything is
-        written.
+        The whole pack file is loaded into memory (bounded by the pack size limit) and its content hash
+        is verified; a pack whose content does not match its name is corrupt and raises IntegrityError.
+        Gaps (byte ranges no index entry covers) are copied into the new pack, except the superseded
+        duplicates superseded_gap_ranges reports. An overlap between indexed objects, or an object
+        claiming to end past the pack file, means index corruption and raises IntegrityError, before
+        anything is written.
 
         If every object is kept and no gap bytes are dropped, the store and the chunk index are not
         touched at all. Otherwise the new pack (named by the store hash of its content) is stored, the indexed
@@ -2557,6 +2579,10 @@ class Repository:
         located.sort()
         obj_ranges = [(offset, size) for offset, _, size in located]
         check_pack_objects(pack_hex, obj_ranges, pack_size)
+        # The pack is loaded already, so verifying its content hash is free. A corrupt pack must not be
+        # rewritten into a validly named new pack, which would hide the corruption from the next check.
+        if store_hash(pack_contents).digest() != pack_id:
+            raise self._pack_hash_mismatch(pack_hex)
         drop_ranges = superseded_gap_ranges(
             reader, chunks, pack_id, obj_ranges, pack_size, validate=validate, untrusted_pack_ids=untrusted_pack_ids
         )

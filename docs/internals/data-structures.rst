@@ -280,6 +280,8 @@ Compaction
   - very small pack files are merged into bigger ones
   - a pack file recorded corrupt by ``borg check`` is not rewritten or merged,
     it is only deleted if its indexed objects are all unused
+  - the content hash of every pack file is verified before it is rewritten or
+    merged; a mismatch aborts with an integrity error
 - update the chunks index in ``index/`` accordingly
 - with ``--stats``, compute statistics about:
 

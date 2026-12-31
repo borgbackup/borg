@@ -275,6 +275,36 @@ def test_repo_compress_keeps_corrupt_pack(archiver, corrupt_ctype):
     cmd(archiver, "check", exit_code=1)
 
 
+def test_repo_compress_rejects_unrecorded_corrupt_pack(archiver):
+    # repo-compress verifies the content hash of every loaded pack, even if "borg check" has not
+    # recorded it corrupt yet (#10410).
+    create_regular_file(archiver.input_path, "rand", contents=os.urandom(100_000))  # stored uncompressed
+    create_regular_file(archiver.input_path, "text", contents=b"z" * 100_000)  # stored zlib compressed
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    cmd(archiver, "create", "test", "input", "-C", "zlib,3")
+    with open_repository(archiver) as repository:
+        manifest = Manifest.load(repository)
+        ctypes = {}  # pack_id -> {ctype, ...}
+        for id, entry in repository.chunks.iteritems():
+            meta = manifest.repo_objs.parse_meta(id, repository.get(id, read_data=False), ro_type=ROBJ_DONTCARE)
+            ctypes.setdefault(entry.pack_id, set()).add(meta["ctype"])
+            if meta["ctype"] == CNONE.ID and meta["size"] == 100_000:
+                corrupt_id = id
+        corrupt_pack = repository.chunks[corrupt_id].pack_id
+        # the corrupt pack holds both objects, and the pack has an object "-C none" would recompress.
+        assert ctypes[corrupt_pack] >= {CNONE.ID, ZLIB.ID}
+        pack_key = "packs/" + bin_to_hex(corrupt_pack)
+        corrupt_chunk_on_disk(repository, corrupt_id)
+        pack_before = repository.store_load(pack_key)
+
+    with pytest.raises(IntegrityError, match="content does not match its name"):
+        cmd(archiver, "repo-compress", "-C", "none")
+
+    with open_repository(archiver) as repository:
+        assert repository.store_load(pack_key) == pack_before
+    cmd(archiver, "check", exit_code=1)
+
+
 def transform_via(replacements):
     """Make a transform_pack callback replacing the given objects, keeping all others unchanged."""
 

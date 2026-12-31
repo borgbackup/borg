@@ -128,6 +128,51 @@ def test_match_archives_day(archivers, request):
     assert "archive-day-diff" not in out_02
 
 
+WEEK_ARCHIVES = [
+    ("archive-week-start", "2025-12-29T00:00:00+00:00"),  # monday of ISO week 2026-W01, still in 2025
+    ("archive-week-same", "2026-01-04T23:59:59+00:00"),
+    ("archive-week-diff", "2025-12-28T23:59:59+00:00"),
+]
+
+
+def test_match_archives_iso_week(archivers, request):
+    archiver = request.getfixturevalue(archivers)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    for name, ts in WEEK_ARCHIVES:
+        create_src_archive(archiver, name, ts=ts)
+
+    # 2025-W52 ends on sunday, 2025-12-28
+    out_52 = cmd(archiver, "repo-list", "-v", "--match-archives=date:2025-W52Z", exit_code=0)
+    assert "archive-week-diff" in out_52
+    assert "archive-week-start" not in out_52
+    assert "archive-week-same" not in out_52
+
+    # 2026-W01 includes minimum and maximum possible times from monday to sunday
+    out_01 = cmd(archiver, "repo-list", "-v", "--match-archives=date:2026-W01Z", exit_code=0)
+    assert "archive-week-start" in out_01
+    assert "archive-week-same" in out_01
+    assert "archive-week-diff" not in out_01
+
+
+@pytest.mark.parametrize("day", ["2025-W01-4", "2025-002"])
+def test_match_archives_week_date_and_ordinal_date(archivers, request, day):
+    """ISO week dates and ordinal dates are just other ways to write 2025-01-02."""
+    archiver = request.getfixturevalue(archivers)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    for name, ts in DAY_ARCHIVES:
+        create_src_archive(archiver, name, ts=ts)
+
+    out_day = cmd(archiver, "repo-list", "-v", f"--match-archives=date:{day}Z", exit_code=0)
+    assert "archive-day-start" in out_day
+    assert "archive-day-same" in out_day
+    assert "archive-day-diff" not in out_day
+
+    out_hour = cmd(archiver, "repo-list", "-v", f"--match-archives=date:{day}T23Z", exit_code=0)
+    assert "archive-day-same" in out_hour
+    assert "archive-day-start" not in out_hour
+    assert "archive-day-diff" not in out_hour
+
+
 def test_match_archives_hour(archivers, request):
     archiver = request.getfixturevalue(archivers)
     cmd(archiver, "repo-create", RK_ENCRYPTION)
@@ -384,8 +429,29 @@ def test_unix_timestamp_rejects_timezone(archivers, request):
 @pytest.mark.parametrize(
     "invalid_expr",
     [
+        "2025-W53",  # 2025 has 52 ISO weeks
+        "2026-W12-8",  # no such weekday
+        "2026-W12T16",  # time without a day
+        "2026-366",  # not a leap year
+        "2026-000",
+    ],
+)
+def test_invalid_week_and_ordinal_dates_rejected(archivers, request, invalid_expr):
+    archiver = request.getfixturevalue(archivers)
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+
+    msg = rejected_date_pattern(archiver, invalid_expr)
+    assert "Invalid date pattern" in msg
+    assert invalid_expr in msg
+
+
+@pytest.mark.parametrize(
+    "invalid_expr",
+    [
         "9999",  # year interval end overflows datetime.max
         "9999-12",  # month interval end overflows datetime.max
+        "9999-W52",  # week interval end overflows datetime.max
+        "9999-365",  # day interval end overflows datetime.max
         "9999-12-31T23",  # hour interval end overflows datetime.max
         "@253402300799",  # ~year 9999 epoch, interval end overflows
         "@99999999999999999999",  # epoch too large for C int

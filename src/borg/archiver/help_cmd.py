@@ -358,6 +358,9 @@ class HelpMixIn:
 
             - ``YYYY``: match all archives created within the given year
             - ``YYYY-MM``: within the given month
+            - ``YYYY-Www``: within the given ISO week (Monday to Sunday), e.g. ``2026-W12``
+            - ``YYYY-Www-D``: on the given weekday (1 to 7, starting Monday) of an ISO week, e.g. ``2026-W12-5``
+            - ``YYYY-DDD``: on the given ordinal day of the year (001 to 366), e.g. ``2026-079``
             - ``YYYY-MM-DD``: on the given day
             - ``YYYY-MM-DDTHH``: in the given hour
             - ``YYYY-MM-DDTHH:MM``: in the given minute
@@ -366,6 +369,14 @@ class HelpMixIn:
 
             The ``T`` date-time separator may also be written as a space, e.g.
             ``date:2025-01-01 14:30``.
+
+            The day may also be given as ISO week date ``YYYY-Www-D`` (``D``: 1 is Monday,
+            7 is Sunday) or as ordinal date ``YYYY-DDD`` (``DDD``: day of the year, 001 to 366).
+            For example, ``2026-W12-5``, ``2026-079`` and ``2026-03-20`` all mean the same day.
+            Please note that the first and last days of a year can belong to an ISO week of the
+            previous or next year, e.g. ``2026-W01`` starts on 2025-12-29.
+            A time can be appended to these days as well, e.g. ``2026-W12-5T14:30`` or
+            ``2026-079 14:30``.
 
             Date and time patterns match the interval implied by their precision, including
             the start and excluding the end. For example, ``date:2026-06`` matches archives
@@ -405,6 +416,7 @@ class HelpMixIn:
 
             # archive creation date match
             borg delete -a 'date:2025-01'
+            borg delete -a 'date:2025-W12'
             borg delete -a 'date:2025-01-01T14:30Z'
             borg delete -a 'date:2025-01-01T09:30[America/New_York]'\n\n"""
     )

@@ -9,6 +9,7 @@ from . import bin_to_hex
 from . import Error
 from . import yes
 from . import prepare_subprocess_env
+from . import get_env_var
 from . import signal_handler, raising_signal_handler
 
 from ..logger import create_logger
@@ -43,7 +44,7 @@ class PasswordRetriesExceeded(Error):
 class Passphrase(str):
     @classmethod
     def _check_ambiguity(cls, vars):
-        set_vars = [v for v in vars if v in os.environ]
+        set_vars = [v for v in vars if get_env_var(v) is not None]
         if len(set_vars) > 1:
             raise Error("More than one passphrase environment variable is set: " + ", ".join(set_vars))
 
@@ -59,7 +60,7 @@ class Passphrase(str):
 
     @classmethod
     def _env_passphrase(cls, env_var, default=None):
-        passphrase = os.environ.get(env_var, default)
+        passphrase = get_env_var(env_var, default)
         if passphrase is not None:
             return cls(passphrase)
 
@@ -82,7 +83,7 @@ class Passphrase(str):
     @classmethod
     def env_passcommand(cls, default=None, other=False, new=False):
         env_var = cls._env_var_name("PASSCOMMAND", other=other, new=new)
-        passcommand = os.environ.get(env_var, None)
+        passcommand = get_env_var(env_var, None)
         if passcommand is not None:
             # passcommand is a system command (not inside pyinstaller env)
             env = prepare_subprocess_env(system=True)
@@ -96,7 +97,7 @@ class Passphrase(str):
     def fd_passphrase(cls, other=False, new=False):
         env_var = cls._env_var_name("PASSPHRASE_FD", other=other, new=new)
         try:
-            fd = int(os.environ.get(env_var))
+            fd = int(get_env_var(env_var))
         except (ValueError, TypeError):
             return None
         with os.fdopen(fd, mode="r") as f:
@@ -116,7 +117,7 @@ class Passphrase(str):
                 print()  # avoid err msg appearing right of prompt
             msg = []
             for env_var in "BORG_PASSPHRASE", "BORG_PASSCOMMAND":
-                env_var_set = os.environ.get(env_var) is not None
+                env_var_set = get_env_var(env_var) is not None
                 msg.append("{} is {}.".format(env_var, "set" if env_var_set else "not set"))
             msg.append("Interactive password query failed.")
             raise NoPassphraseFailure(" ".join(msg)) from None
@@ -147,7 +148,7 @@ class Passphrase(str):
     @staticmethod
     def display_debug_info(passphrase):
         def fmt_var(env_var):
-            env_var_value = os.environ.get(env_var)
+            env_var_value = get_env_var(env_var)
             if env_var_value is not None:
                 return f'{env_var} = "{env_var_value}"'
             else:

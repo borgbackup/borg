@@ -3,6 +3,7 @@ import os
 from ._common import with_repository, Highlander
 from ..constants import *  # NOQA
 from ..helpers import RTError
+from ..helpers import get_env_var
 from ..helpers import PathSpec, FilesystemDirSpec
 from ..helpers import location_validator
 from ..helpers import umount, json_print
@@ -32,7 +33,9 @@ def use_passcommand_mount_option(args):
         return
     if not passcommand:
         raise RTError("passcommand mount option: no command given")
-    set_vars = [var for var in ("BORG_PASSPHRASE", "BORG_PASSCOMMAND", "BORG_PASSPHRASE_FD") if var in os.environ]
+    set_vars = [
+        var for var in ("BORG_PASSPHRASE", "BORG_PASSCOMMAND", "BORG_PASSPHRASE_FD") if get_env_var(var) is not None
+    ]
     if set_vars:
         raise RTError(f"The passcommand mount option and {', '.join(set_vars)} are mutually exclusive.")
     args.options = ",".join(options) or None

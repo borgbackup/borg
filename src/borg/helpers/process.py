@@ -421,7 +421,7 @@ def scrub_environment(names=SCRUB_ENV_NAMES):
     except Exception:
         # Wiping is best effort (defense in depth); removing the variables from os.environ below
         # still keeps child processes from inheriting them.
-        pass
+        logger.debug("Could not wipe process environment block", exc_info=True)
     for name, value in captured.items():
         _scrubbed_env[name] = value
         os.environ.pop(name, None)

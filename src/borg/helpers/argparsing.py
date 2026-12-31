@@ -133,9 +133,9 @@ class ArgumentParser(_ArgumentParser):
     def __init__(self, *args, formatter_class=RawDescriptionHelpFormatter, add_help=False, **kwargs):
         super().__init__(*args, formatter_class=formatter_class, add_help=add_help, **kwargs)
 
-    def _load_config_parser_mode(self, content, path="", ext_vars=None, prev_cfg=None):
+    def _load_config_parser_mode(self, *args, **kwargs):
         """Load a config file into a namespace, adopting/dropping keys as this parser wants it."""
-        cfg = super()._load_config_parser_mode(content, path, ext_vars, prev_cfg)
+        cfg = super()._load_config_parser_mode(*args, **kwargs)
         for section in self.adopt_config_sections:
             if isinstance(cfg.get(section), Namespace):
                 # Namespace.pop() removes the section (and returns it), Namespace.update() then copies
@@ -145,6 +145,11 @@ class ArgumentParser(_ArgumentParser):
             # strip_unknown() removes all keys that have no action in this parser. Note: this also
             # applies to keys just adopted from a section, e.g. a "mount: {output_filter: ...}".
             cfg = self.strip_unknown(cfg)
+            # strip_unknown() only removes the keys inside an unknown section, but keeps the (now empty)
+            # section, which jsonargparse would reject as an unknown option - so remove it also.
+            for key, value in list(vars(cfg).items()):
+                if isinstance(value, Namespace) and not value:
+                    del cfg[key]
         return cfg
 
     def _find_by_key(self, key):

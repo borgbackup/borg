@@ -36,6 +36,7 @@ class ProgressIndicatorBase:
         self.logger = logging.getLogger(self.LOGGER)
         self.id = self.operation_id()
         self.msgid = msgid
+        self.json = getattr(logging.getLogger('borg'), 'json', False)
 
         # If there are no handlers, set one up explicitly because the
         # terminator and propagation needs to be set.  If there are,
@@ -49,7 +50,6 @@ class ProgressIndicatorBase:
             try:
                 formatter = logger.formatter
                 terminator = '\n' if logger.json else '\r'
-                self.json = logger.json
             except AttributeError:
                 terminator = '\r'
             else:

@@ -8,7 +8,7 @@ import pytest
 from ..helpers.argparsing import ArgumentTypeError
 from ..patterns import PathFullPattern, PathPrefixPattern, FnmatchPattern, ShellPattern, RegexPattern
 from ..patterns import IECommand, load_exclude_file, load_pattern_file
-from ..patterns import command_recurses_dir, parse_inclexcl_command, parse_pattern, PatternMatcher
+from ..patterns import command_recurses_dir, parse_exclude_pattern, parse_inclexcl_command, parse_pattern, PatternMatcher
 from ..patterns import get_regex_from_pattern
 
 
@@ -629,6 +629,24 @@ def test_command_recurses_dir():
         command_recurses_dir(IECommand.RootPath)
     with pytest.raises(ValueError, match="unexpected command"):
         command_recurses_dir(IECommand.PatternStyle)
+
+
+def test_parse_exclude_pattern_no_recurse():
+    excl = parse_exclude_pattern("home/bobby/junk")
+    pat = parse_inclexcl_command("! fm:home/bobby/junk")
+    assert excl.cmd is IECommand.ExcludeNoRecurse
+    assert excl.cmd is pat.cmd
+    assert isinstance(excl.val, FnmatchPattern)
+    assert excl.val.recurse_dir is False
+    assert excl.val.pattern == pat.val.pattern
+
+    excl_pf = parse_exclude_pattern("pf:data/foo/bar")
+    pat_pf = parse_inclexcl_command("! pf:data/foo/bar")
+    assert excl_pf.cmd is IECommand.ExcludeNoRecurse
+    assert excl_pf.cmd is pat_pf.cmd
+    assert isinstance(excl_pf.val, PathFullPattern)
+    assert excl_pf.val.recurse_dir is False
+    assert excl_pf.val.pattern == pat_pf.val.pattern
 
 
 def test_root_path_validation(tmp_path):

@@ -1123,6 +1123,73 @@ def test_compact_pack_translates_read_range_error(repo_fixtures, request, monkey
         assert H(1) in repository.chunks  # still indexed: aborted before deleting the dropped id
 
 
+def test_compact_pack_rejects_corrupt_unrecorded_pack(repo_fixtures, request):
+    # A pack's name is the store hash of its content. A corrupt pack that "borg check" has not recorded
+    # yet must not be copied into a validly named new pack, which would hide the corruption (#10410).
+    chunk0 = fchunk(b"DATA0", chunk_id=H(0))
+    chunk1 = fchunk(b"DATA1", chunk_id=H(1))
+    repository = get_repository_from_fixture(repo_fixtures, request)
+    build_one_pack(repository, [(H(0), chunk0), (H(1), chunk1)])
+    with repository:
+        old_pack_id = repository.chunks[H(0)].pack_id
+        key = "packs/" + bin_to_hex(old_pack_id)
+        corrupted = bytearray(repository.store_load(key))
+        corrupted[-1] ^= 0xFF
+        repository.store_store(key, bytes(corrupted))
+
+        with pytest.raises(IntegrityError, match="content does not match its name"):
+            repository.compact_pack(old_pack_id, keep_ids={H(0)}, drop_ids={H(1)}, validate=None)
+
+        assert [info.name for info in repository.store_list("packs")] == [bin_to_hex(old_pack_id)]
+        assert repository.store_load(key) == bytes(corrupted)
+        assert repository.chunks[H(0)].pack_id == old_pack_id
+        assert repository.chunks[H(1)].pack_id == old_pack_id
+
+
+def test_merge_packs_rejects_corrupt_unrecorded_pack(repo_fixtures, request):
+    # merge_packs rejects a corrupt source pack before writing anything (#10410).
+    chunk0 = fchunk(b"DATA0", chunk_id=H(0))
+    repository = get_repository_from_fixture(repo_fixtures, request)
+    build_one_pack(repository, [(H(0), chunk0)])
+    with repository:
+        pack_id = repository.chunks[H(0)].pack_id
+        key = "packs/" + bin_to_hex(pack_id)
+        corrupted = bytearray(repository.store_load(key))
+        corrupted[-1] ^= 0xFF
+        repository.store_store(key, bytes(corrupted))
+
+        with pytest.raises(IntegrityError, match="content does not match its name"):
+            repository.merge_packs({pack_id})
+
+        assert [info.name for info in repository.store_list("packs")] == [bin_to_hex(pack_id)]
+        assert repository.store_load(key) == bytes(corrupted)
+        assert repository.chunks[H(0)].pack_id == pack_id
+
+
+def test_transform_pack_rejects_corrupt_unrecorded_pack(repo_fixtures, request):
+    # transform_pack hashes the loaded bytes for free and rejects a corrupt source pack before writing (#10410).
+    chunk0 = fchunk(b"DATA0", chunk_id=H(0))
+    chunk1 = fchunk(b"DATA1", chunk_id=H(1))
+    repository = get_repository_from_fixture(repo_fixtures, request)
+    build_one_pack(repository, [(H(0), chunk0), (H(1), chunk1)])
+    with repository:
+        pack_id = repository.chunks[H(0)].pack_id
+        key = "packs/" + bin_to_hex(pack_id)
+        corrupted = bytearray(repository.store_load(key))
+        corrupted[-1] ^= 0xFF
+        repository.store_store(key, bytes(corrupted))
+
+        def transform(chunk_id, obj_bytes):
+            return fchunk(b"NEW", chunk_id=chunk_id) if chunk_id == H(0) else obj_bytes
+
+        with pytest.raises(IntegrityError, match="content does not match its name"):
+            repository.transform_pack(pack_id, [H(0), H(1)], transform, validate=None)
+
+        assert [info.name for info in repository.store_list("packs")] == [bin_to_hex(pack_id)]
+        assert repository.store_load(key) == bytes(corrupted)
+        assert repository.chunks[H(0)].pack_id == pack_id
+
+
 def test_merge_packs_combines_whole_files(repo_fixtures, request):
     # Several one-object packs merge into one, and every object reads back from its new location.
     repository = get_repository_from_fixture(repo_fixtures, request)

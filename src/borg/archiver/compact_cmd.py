@@ -600,7 +600,9 @@ class CompactMixIn:
             unused.
 
             ``borg compact`` does not rewrite or merge packs that ``borg check`` recorded as corrupt
-            and warns about them. ``borg check --repair`` salvages such a pack: it replaces it by a pack
+            and warns about them. It also verifies the content hash of every pack before rewriting or
+            merging it and stops with an integrity error if a pack's content does not match its name.
+            ``borg check --repair`` salvages such a pack: it replaces it by a pack
             holding only the objects that authenticate with the key, which drops the corrupt chunks and
             any damage outside a chunk (e.g. bytes appended to the pack). A pack in which no object
             authenticates stays recorded corrupt and ``borg compact`` warns about it on every run.

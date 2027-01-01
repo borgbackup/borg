@@ -6,7 +6,16 @@ from types import SimpleNamespace
 import pytest
 
 from ...constants import *  # NOQA
-from ...helpers import get_cache_dir, bin_to_hex, hex_to_bin, sig_int, Error, format_file_size, get_reset_ec
+from ...helpers import (
+    get_cache_dir,
+    bin_to_hex,
+    hex_to_bin,
+    sig_int,
+    Error,
+    IntegrityError,
+    format_file_size,
+    get_reset_ec,
+)
 from ...hashindex import ChunkIndex
 from ...repoobj import RepoObj
 from ...repository import Repository, PackReader, PackTracker, GAP_READ_SIZE, META_READ_SIZE
@@ -887,6 +896,34 @@ def test_compact_keeps_corrupt_pack(archivers, request):
     output = cmd(archiver, "compact", "-v", "--threshold", "0", exit_code=EXIT_ERROR)
     assert "missing objects" in output
     assert "recorded corrupt" not in output
+
+
+def test_compact_rejects_unrecorded_corrupt_pack(archiver):
+    # A corrupt pack that "borg check" has not recorded yet must not be rewritten into a validly named
+    # new pack, which would hide the corruption from the next check (#10410).
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    keep = os.urandom(200_000)
+    create_regular_file(archiver.input_path, "s3/keep", contents=keep)
+    create_regular_file(archiver.input_path, "s3/drop", contents=os.urandom(30_000))
+    create_regular_file(archiver.input_path, "s3k/keep", contents=keep)
+    cmd(archiver, "create", "a", "input/s3")
+    cmd(archiver, "create", "b", "input/s3k")  # dedups against a
+    cmd(archiver, "delete", "-a", "a")  # the s3/drop chunk is unused now
+    repository = open_repository(archiver)
+    with repository:
+        manifest = Manifest.load(repository)
+        b = Archive(manifest, manifest.archives.get_one(["b"]).id)
+        keep_id = next(id for item in b.iter_items() if "chunks" in item for id, _ in item.chunks)
+        pack_key = "packs/" + bin_to_hex(repository.chunks[keep_id].pack_id)
+        corrupt_chunk_on_disk(repository, keep_id)
+        pack_before = repository.store_load(pack_key)
+
+    with pytest.raises(IntegrityError, match="content does not match its name"):
+        cmd(archiver, "compact", "-v", "--threshold", "0")
+
+    with open_repository(archiver) as repository:
+        assert repository.store_load(pack_key) == pack_before
+    cmd(archiver, "check", exit_code=1)
 
 
 def test_compact_keeps_stale_index_entries(tmp_path):

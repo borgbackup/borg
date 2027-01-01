@@ -311,7 +311,10 @@ all of these paths write a new pack file without it and then delete the old one,
 store-level deletion always operates at pack granularity.
 ``borg compact`` (rewriting, merging) and ``borg repo-compress`` skip packs recorded
 corrupt in ``cache/checked-packs``: the rewritten pack would get a new content-addressed
-name that passes ``borg check``, hiding the corruption. ``borg compact`` still deletes
+name that passes ``borg check``, hiding the corruption. Before rewriting or merging a pack
+that was not recorded corrupt, they verify its content hash (``store_hash`` of the pack
+bytes equals its id) and raise ``IntegrityError`` on a mismatch, so an unchecked corrupt
+pack cannot be laundered into a validly named new pack either. ``borg compact`` still deletes
 such a pack if all its bytes are indexed and unused.
 ``borg repo-compress`` also skips packs without any indexed object.
 

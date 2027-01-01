@@ -204,6 +204,12 @@ Fixes:
   - --repair rebuilds a corrupt index only once, in the archives phase, #10434
 - extract --continue: skip complete dirs, count skipped files in --progress, #6857
 - create: back up automounted directories, #6652
+- patterns: a ``pp:`` pattern ending with a slash only matches the contents of the
+  directory, same as with the other pattern styles, #10658. Child paths that were
+  excluded by such a pattern stay excluded, but the directory path itself is not
+  matched anymore. Thus, an exclude pattern now backs up the directory node itself
+  (while its contents still get excluded) and an include pattern does not force the
+  directory node itself into the backup anymore.
 - security: same local repo dir via another path is not a relocation, #8188
 - locking: treat a lock object we are not permitted to read as unreadable
 - illumos/Solaris: do not open device nodes to get their xattrs

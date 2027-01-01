@@ -65,10 +65,24 @@ def test_patterns_full_relative(pattern, expected):
         ("", []),
         ("/home/u", []),
         ("/home/user", ["home/user/.profile", "home/user/.bashrc"]),
+        ("/home/user/", ["home/user/.profile", "home/user/.bashrc"]),
         ("/etc", ["etc/server/config", "etc/server/hosts"]),
         ("///etc//////", ["etc/server/config", "etc/server/hosts"]),
         ("/./home//..//home/user2", ["home/user2/.profile", "home/user2/public_html/index.html"]),
         ("/srv", ["srv/messages", "srv/dmesg"]),
+        # a trailing slash means "contents only": the directory itself is not matched
+        (
+            "/home/",
+            [
+                "home/user/.profile",
+                "home/user/.bashrc",
+                "home/user2/.profile",
+                "home/user2/public_html/index.html",
+            ],
+        ),
+        ("/foo", ["foo", "foo/bar", "foo/bar/baz"]),
+        ("/foo/", ["foo/bar", "foo/bar/baz"]),
+        ("/foo//", ["foo/bar", "foo/bar/baz"]),
     ],
 )
 def test_patterns_prefix(pattern, expected):
@@ -82,6 +96,10 @@ def test_patterns_prefix(pattern, expected):
         "home/user2/public_html/index.html",
         "srv/messages",
         "srv/dmesg",
+        "foo",
+        "foo/bar",
+        "foo/bar/baz",
+        "foobar",
     ]
 
     check_patterns(files, PathPrefixPattern(pattern), expected)
@@ -93,14 +111,46 @@ def test_patterns_prefix(pattern, expected):
         # "None" means all files, i.e. all match the given pattern
         ("", []),
         ("foo", []),
-        ("relative", ["relative/path1", "relative/two"]),
+        ("relative", ["relative/path1", "relative/two", "relative/dir", "relative/dir/file"]),
         ("more", ["more/relative"]),
+        # a trailing slash means "contents only": the directory itself is not matched
+        ("relative/dir", ["relative/dir", "relative/dir/file"]),
+        ("relative/dir/", ["relative/dir/file"]),
     ],
 )
 def test_patterns_prefix_relative(pattern, expected):
-    files = ["relative/path1", "relative/two", "more/relative"]
+    files = ["relative/path1", "relative/two", "more/relative", "relative/dir", "relative/dir/file"]
 
     check_patterns(files, PathPrefixPattern(pattern), expected)
+
+
+def test_patterns_prefix_trailing_slash():
+    # a pattern ending with a path separator only matches the directory
+    # contents, not the directory path itself (same rule as for the
+    # other pattern styles), also when parsed via parse_pattern
+    pattern = parse_pattern("pp:/foo/")
+    assert isinstance(pattern, PathPrefixPattern)
+    assert pattern.match("foo/bar")
+    assert pattern.match("foo/bar/baz")
+    assert not pattern.match("foo")
+    assert not pattern.match("foobar")
+    # only real matches are counted
+    assert pattern.match_count == 2
+
+    # without the trailing separator, the directory path itself is matched as well
+    pattern = parse_pattern("pp:/foo")
+    assert isinstance(pattern, PathPrefixPattern)
+    assert pattern.match("foo")
+    assert pattern.match("foo/bar")
+    assert pattern.match("foo/bar/baz")
+    assert not pattern.match("foobar")
+
+    # a pattern that is only a path separator matches the root path
+    # and all paths below it (unchanged behavior)
+    pattern = parse_pattern("pp:/")
+    assert isinstance(pattern, PathPrefixPattern)
+    assert pattern.match("/")
+    assert pattern.match("/foo")
 
 
 @pytest.mark.parametrize(
@@ -397,6 +447,8 @@ def test_invalid_unicode_pattern(pattern):
         (["pp:/"], []),
         (["pp:aaabbb"], None),
         (["pp:/data", "pp: #/", "pp:\tstart", "pp:/whitespace"], ["more/data", "home"]),
+        # the trailing slash means "contents only": the directory path itself is not excluded
+        (["pp:/data/"], ["more/data", "home", " #/wsfoobar", "\tstart/whitespace", "whitespace/end\t"]),
         (
             ["/nomatch", "/more/*"],
             ["data/something00.txt", "home", " #/wsfoobar", "\tstart/whitespace", "whitespace/end\t"],
@@ -528,6 +580,18 @@ def test_load_invalid_patterns_from_file(tmpdir, lines):
         (
             ["+fm:/home/leo", "-/home/"],
             ["data", "data/something00.txt", "data/subdir/something01.txt", "home", "home/leo", "home/leo/t"],
+        ),
+        # a pp exclude with trailing slash only excludes the contents, the directory node itself is kept:
+        (["-pp:/data/"], ["data", "home", "home/leo", "home/leo/t", "home/other"]),
+        # same for the "!" (exclude, no recurse) command:
+        (["!pp:/data/"], ["data", "home", "home/leo", "home/leo/t", "home/other"]),
+        # without the trailing slash, the directory node itself is excluded as well:
+        (["-pp:/data"], ["home", "home/leo", "home/leo/t", "home/other"]),
+        # a pp include with trailing slash does not match the directory node itself,
+        # so it does not force it in (compare the +/home/leo case above):
+        (
+            ["+pp:/home/leo/", "-/home/*"],
+            ["data", "data/something00.txt", "data/subdir/something01.txt", "home", "home/leo/t"],
         ),
     ],
 )

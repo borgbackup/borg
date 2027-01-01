@@ -2045,6 +2045,20 @@ class Repository:
                 collect = True  # start collecting after the marker; do not include the marker itself
         return result
 
+    def stats(self):
+        """
+        Return repository statistics as (repository_size, object_count).
+        """
+        self._lock_refresh()
+        repository_size = 0
+        object_count = 0
+        for chunk_id, entry in self.chunks.iteritems():
+            if self.chunks.is_pending(chunk_id):
+                continue  # buffered in PackWriter (or its store still in flight), not read-able yet
+            repository_size += entry.obj_size
+            object_count += 1
+        return repository_size, object_count
+
     def get(self, id, read_data=True, raise_missing=True):
         self._lock_refresh()
         entry = self.chunks.get(id)

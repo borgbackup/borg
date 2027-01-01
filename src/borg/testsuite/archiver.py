@@ -3867,6 +3867,43 @@ id: 2 / e29442 3506da 4e1ea7 / 25f62a 5a3d41 - 02
         assert 'dir' in output
         assert 'dir/file' in output
 
+    @requires_gnutar
+    @requires_hardlinks
+    def test_import_tar_with_dotslash_hardlinks(self):
+        """Test that hard link targets starting with './' are normalized during import-tar, but symlink targets are not."""
+        self.create_regular_file('dir1/source', contents=b'123456')
+        os.mkdir('input/dir2')
+        os.link('input/dir1/source', 'input/dir2/hardlink')
+        have_symlinks = are_symlinks_supported()
+        if have_symlinks:
+            os.symlink('./hardlink', 'input/dir2/symlink')
+        # use sorted names, so that dir1/source is the first instance of the hard link
+        names = ['./dir1/source', './dir2/hardlink'] + (['./dir2/symlink'] if have_symlinks else [])
+        subprocess.check_call(['tar', 'cf', 'dotslash.tar', '-C', 'input'] + names)
+
+        self.cmd('init', '--encryption=none', self.repository_location)
+        self.cmd('import-tar', self.repository_location + '::dotslash', 'dotslash.tar')
+
+        output = self.cmd('list', '--format={path} {source}{NL}', self.repository_location + '::dotslash')
+        assert 'dir2/hardlink dir1/source' in output
+        if have_symlinks:
+            assert 'dir2/symlink ./hardlink' in output
+
+        # extract only the second instance of the hard link
+        with changedir(self.output_path):
+            self.cmd('extract', self.repository_location + '::dotslash', 'dir2')
+            with open('dir2/hardlink', 'rb') as fd:
+                assert fd.read() == b'123456'
+
+        # remove the first instance of the hard link, the second one must keep the content
+        self.cmd('recreate', '--exclude', 'dir1', self.repository_location + '::dotslash')
+        shutil.rmtree(self.output_path)
+        os.mkdir(self.output_path)
+        with changedir(self.output_path):
+            self.cmd('extract', self.repository_location + '::dotslash')
+            with open('dir2/hardlink', 'rb') as fd:
+                assert fd.read() == b'123456'
+
     def test_detect_attic_repo(self):
         path = make_attic_repo(self.repository_path)
         cmds = [

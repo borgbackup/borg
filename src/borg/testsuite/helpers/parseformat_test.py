@@ -742,7 +742,18 @@ def test_file_size_fine_sign():
 
 
 @pytest.mark.parametrize(
-    "string, value", [("1", 1), ("20", 20), ("5K", 5000), ("1.75M", 1750000), ("1e+9", 1e9), ("-1T", -1e12)]
+    "string, value",
+    [
+        ("1", 1),
+        ("20", 20),
+        ("5K", 5000),
+        ("1.75M", 1750000),
+        ("1e+9", 1e9),
+        ("-1T", -1e12),
+        ("2.01K", 2010),
+        ("8.11M", 8110000),
+        ("4.02G", 4020000000),
+    ],
 )
 def test_parse_file_size(string, value):
     assert parse_file_size(string) == int(value)

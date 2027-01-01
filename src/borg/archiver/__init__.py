@@ -46,6 +46,7 @@ try:
     from ..helpers import msgpack
     from ..helpers import sig_int
     from ..helpers import get_config_dir
+    from ..helpers import scrub_environment, restore_environment
     from ..platformflags import is_msystem
     from ..legacy.remote import LegacyRemoteRepository
     from ..selftest import selftest
@@ -479,6 +480,15 @@ class Archiver(
             logging.getLogger(topic).setLevel("DEBUG")
 
     def run(self, args):
+        # Scrub passphrase secrets from the process environment before opening the repository or
+        # starting any child process, and restore them at exit for in-process callers/tests.
+        scrubbed_env = scrub_environment()
+        try:
+            return self._run(args)
+        finally:
+            restore_environment(scrubbed_env)
+
+    def _run(self, args):
         os.umask(args.umask)  # early, before opening files
         self.lock_wait = args.lock_wait
         func = args.func

@@ -1,8 +1,20 @@
+import os
 import shutil
+import subprocess
+import sys
+
 import pytest
 
 from ... import __version__
-from ...helpers.process import popen_with_error_handling, prepare_subprocess_env, SUBPROCESS_ENV_REMOVE
+from ...helpers.process import (
+    popen_with_error_handling,
+    prepare_subprocess_env,
+    SUBPROCESS_ENV_REMOVE,
+    SCRUB_ENV_NAMES,
+    scrub_environment,
+    restore_environment,
+    get_env_var,
+)
 
 
 class TestPopenWithErrorHandling:
@@ -56,3 +68,118 @@ class TestPrepareSubprocessEnv:
         assert env["BORGSTORE_REST_USERNAME"] == "username"
         assert env["HOME"] == "/home/user"
         assert env["BORG_VERSION"] == __version__
+
+
+class TestScrubEnvironment:
+    def test_scrub_get_restore(self, monkeypatch):
+        for name in SCRUB_ENV_NAMES:
+            monkeypatch.setenv(name, f"secret-{name}")
+        monkeypatch.setenv("BORG_REPO", "/path/to/repo")
+
+        captured = scrub_environment()
+        try:
+            assert set(captured) == set(SCRUB_ENV_NAMES)
+            for name in SCRUB_ENV_NAMES:
+                assert name not in os.environ
+                assert get_env_var(name) == f"secret-{name}"
+            assert get_env_var("BORG_REPO") == "/path/to/repo"
+            assert get_env_var("BORG_NOT_SET", "default") == "default"
+        finally:
+            restore_environment(captured)
+
+        for name in SCRUB_ENV_NAMES:
+            assert os.environ[name] == f"secret-{name}"
+            assert get_env_var(name) == f"secret-{name}"
+
+    def test_scrub_empty_environment(self, monkeypatch):
+        for name in SCRUB_ENV_NAMES:
+            monkeypatch.delenv(name, raising=False)
+        captured = scrub_environment()
+        assert captured == {}
+        restore_environment(captured)
+        for name in SCRUB_ENV_NAMES:
+            assert name not in os.environ
+
+    def test_passphrase_reads_scrubbed_value(self, monkeypatch):
+        from ...helpers.passphrase import Passphrase
+
+        monkeypatch.setenv("BORG_PASSPHRASE", "secret")
+        captured = scrub_environment()
+        try:
+            assert Passphrase.env_passphrase() == "secret"
+        finally:
+            restore_environment(captured)
+
+    @pytest.mark.skipif(
+        not (sys.platform.startswith("linux") or sys.platform == "darwin"),
+        reason="checks the process environment via /proc or ps",
+    )
+    def test_secret_not_visible_in_process_environment_or_inherited(self):
+        script = r"""
+import os
+import subprocess
+import sys
+
+from borg.helpers.process import (
+    SCRUB_ENV_NAMES,
+    scrub_environment,
+    restore_environment,
+    get_env_var,
+)
+
+secret = os.environ["BORG_PASSPHRASE"]
+
+def visible_in_process_environment():
+    if sys.platform.startswith("linux"):
+        with open("/proc/self/environ", "rb") as fd:
+            return secret.encode() in fd.read()
+    output = subprocess.check_output(["ps", "-E", "-p", str(os.getpid())])
+    return secret.encode() in output
+
+captured = scrub_environment()
+assert set(captured) == set(SCRUB_ENV_NAMES)
+assert get_env_var("BORG_PASSPHRASE") == secret
+assert "BORG_PASSPHRASE" not in os.environ
+assert not visible_in_process_environment()
+
+child = subprocess.check_output(
+    [sys.executable, "-c", "import os; print(os.environ.get('BORG_PASSPHRASE'))"]
+)
+assert child.strip() == b"None"
+
+restore_environment(captured)
+assert os.environ["BORG_PASSPHRASE"] == secret
+assert get_env_var("BORG_PASSPHRASE") == secret
+assert not visible_in_process_environment()
+print("OK")
+"""
+        env = os.environ.copy()
+        env["BORG_PASSPHRASE"] = "scrub-test-super-secret"
+        env["BORG_NEW_PASSPHRASE"] = "scrub-test-super-secret"
+        env["BORG_OTHER_PASSPHRASE"] = "scrub-test-super-secret"
+        env["BORG_PASSCOMMAND"] = "echo scrub-test-super-secret"
+        env["BORG_NEW_PASSCOMMAND"] = "echo scrub-test-super-secret"
+        env["BORG_OTHER_PASSCOMMAND"] = "echo scrub-test-super-secret"
+        result = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "OK"
+
+    def test_archiver_run_scrubs_and_restores(self, monkeypatch):
+        from ...archiver import Archiver
+
+        monkeypatch.setenv("BORG_PASSPHRASE", "secret")
+        seen = {}
+
+        def fake_do_version(self, args):
+            seen["env"] = os.environ.get("BORG_PASSPHRASE")
+            seen["captured"] = get_env_var("BORG_PASSPHRASE")
+
+        monkeypatch.setattr(Archiver, "do_version", fake_do_version)
+        archiver = Archiver()
+        archiver.prerun_checks = lambda *args: None
+        args = archiver.parse_args(["version"])
+        archiver.run(args)
+
+        assert seen == {"env": None, "captured": "secret"}
+        assert os.environ["BORG_PASSPHRASE"] == "secret"
+        assert get_env_var("BORG_PASSPHRASE") == "secret"

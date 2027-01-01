@@ -326,6 +326,144 @@ SUBPROCESS_ENV_REMOVE = (
     "BORGSTORE_REST_PASSWORD",
 )
 
+# Secrets read from the process environment at startup. scrub_environment() removes them from
+# os.environ and wipes their bytes from the process environment block, so they cannot be read via
+# /proc/PID/environ or ps and are not inherited by child processes.
+SCRUB_ENV_NAMES = (
+    "BORG_PASSPHRASE",
+    "BORG_NEW_PASSPHRASE",
+    "BORG_OTHER_PASSPHRASE",
+    "BORG_PASSCOMMAND",
+    "BORG_NEW_PASSCOMMAND",
+    "BORG_OTHER_PASSCOMMAND",
+)
+
+# Values scrubbed from os.environ, kept in process memory for get_env_var() and restored at exit.
+_scrubbed_env: dict[str, str] = {}
+
+
+def get_env_var(name, default=None):
+    """Read an environment variable, including a value scrubbed from os.environ at startup."""
+    if name in _scrubbed_env:
+        return _scrubbed_env[name]
+    return os.environ.get(name, default)
+
+
+def _wipe_environ_pointers(names):
+    """Wipe scrubbed variables through the process environ pointer array (macOS, BSD)."""
+    import ctypes
+
+    libc = ctypes.CDLL(None)
+    if sys.platform == "darwin":
+        _NSGetEnviron = libc._NSGetEnviron
+        _NSGetEnviron.restype = ctypes.POINTER(ctypes.c_void_p)
+        env_ptr = _NSGetEnviron().contents
+        env_arr = ctypes.cast(env_ptr, ctypes.POINTER(ctypes.c_void_p))
+    else:
+        env_ptr = ctypes.c_void_p.in_dll(libc, "environ")
+        env_arr = ctypes.cast(env_ptr.value, ctypes.POINTER(ctypes.c_void_p))
+    prefixes = tuple(name.encode() + b"=" for name in names)
+    matched = set()
+    i = 0
+    while env_arr[i]:
+        ptr = env_arr[i]
+        raw = ctypes.string_at(ptr)
+        if raw.startswith(prefixes):
+            # Wipe the string, then unlink its slot below. Unlinking ourselves means unsetenv()
+            # never has to match an already wiped name (which would leave an empty entry in the
+            # environ array on freebsd).
+            ctypes.memset(ptr, 0, len(raw))
+            matched.add(i)
+        i += 1
+    if matched:
+        # Remove the matched pointers from the NULL-terminated environ array, shifting the rest.
+        read = write = 0
+        while env_arr[read]:
+            if read not in matched:
+                env_arr[write] = env_arr[read]
+                write += 1
+            read += 1
+        env_arr[write] = None
+
+
+def _environ_linux_to_wipe(names):
+    """Find scrubbed variables inside the kernel-provided environment block (Linux)."""
+    import ctypes
+
+    with open("/proc/self/stat", "rb") as fd:
+        stat = fd.read()
+    # fields[0] is field 3 (state); env_start and env_end are fields 50 and 51.
+    fields = stat.rsplit(b")", 1)[1].split()
+    env_start = int(fields[50 - 3])
+    env_end = int(fields[51 - 3])
+    if env_end <= env_start:
+        return []
+    size = env_end - env_start
+    region = ctypes.string_at(env_start, size)
+    with open("/proc/self/environ", "rb") as fd:
+        proc_environ = fd.read()
+    # Only write when the computed region is exactly what /proc/self/environ reports, so a wrong
+    # address can never be touched.
+    if region != proc_environ:
+        return []
+    prefixes = tuple(name.encode() + b"=" for name in names)
+    targets = []
+    pos = 0
+    while pos < size:
+        end = region.find(b"\0", pos)
+        if end < 0:
+            end = size
+        if region[pos:end].startswith(prefixes):
+            targets.append((env_start + pos, end - pos))
+        pos = end + 1
+    return targets
+
+
+def scrub_environment(names=SCRUB_ENV_NAMES):
+    """Remove secret variables from os.environ and wipe them from the process environment block.
+
+    Returns a dict of the captured values. get_env_var() reads them while they are scrubbed;
+    restore_environment() puts them back into os.environ (as heap copies, leaving the wiped
+    process environment block clean).
+    """
+    captured = {name: os.environ[name] for name in names if name in os.environ}
+    if not captured:
+        return captured
+    targets = []
+    try:
+        if sys.platform.startswith("linux"):
+            targets = _environ_linux_to_wipe(captured)
+        elif sys.platform == "darwin" or sys.platform.startswith(("freebsd", "netbsd", "openbsd")):
+            # macOS and BSD can free a setenv()-allocated string on unsetenv(), so wipe and unlink
+            # the entries before os.environ.pop() runs; the pop's unsetenv() then finds no matching
+            # entry and only removes the keys from the Python mapping.
+            _wipe_environ_pointers(captured)
+    except Exception:
+        # Wiping is best effort (defense in depth); removing the variables from os.environ below
+        # still keeps child processes from inheriting them.
+        logger.debug("Could not wipe process environment block", exc_info=True)
+    for name, value in captured.items():
+        _scrubbed_env[name] = value
+        os.environ.pop(name, None)
+    if targets:
+        # Linux: pop() unsetenv() already unlinked the entries; overwrite the kernel environment
+        # block to erase the secret bytes still visible through /proc/PID/environ.
+        try:
+            import ctypes
+
+            for address, size in targets:
+                ctypes.memset(address, 0, size)
+        except Exception:
+            logger.debug("Could not wipe process environment block", exc_info=True)
+    return captured
+
+
+def restore_environment(captured):
+    """Restore values captured by scrub_environment() into os.environ."""
+    for name in captured:
+        _scrubbed_env.pop(name, None)
+    os.environ.update(captured)
+
 
 def prepare_subprocess_env(system, env=None):
     """

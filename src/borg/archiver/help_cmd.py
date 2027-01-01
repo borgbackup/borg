@@ -623,7 +623,12 @@ class HelpMixIn:
                 ``BORG_NEW_*`` and ``BORG_OTHER_*`` variants (each of which is a separate,
                 independent group).
                 See also BORG_NEW_PASSPHRASE.
-                borg removes the passphrase-related variables (BORG_PASSPHRASE, BORG_PASSCOMMAND,
+                At startup, borg removes the passphrase variables BORG_PASSPHRASE, BORG_NEW_PASSPHRASE,
+                BORG_OTHER_PASSPHRASE and the commands in BORG_PASSCOMMAND, BORG_NEW_PASSCOMMAND and
+                BORG_OTHER_PASSCOMMAND from its own process environment and overwrites their bytes in
+                the process environment block (best effort, on Linux, macOS and BSD), so they are not
+                visible in /proc/PID/environ or ps and are not inherited by child processes.
+                borg also removes the passphrase-related variables (BORG_PASSPHRASE, BORG_PASSCOMMAND,
                 BORG_PASSPHRASE_FD and their ``BORG_NEW_*`` and ``BORG_OTHER_*`` variants) as well as
                 BORGSTORE_REST_PASSWORD from the environment of the subprocesses it starts (like the
                 command given in BORG_PASSCOMMAND, ``--paths-from-command`` / ``--content-from-command``

@@ -271,8 +271,10 @@ For more information, refer to the sudo(8) man page and ``env_keep`` in
 the sudoers(5) man page.
 
 .. Tip::
-    To debug what your borg process sees, find its PID
-    (``ps aux|grep borg``) and then look into ``/proc/<PID>/environ``.
+    To debug what your borg process sees, inspect the environment of the shell or script
+    that starts borg. At startup, borg removes passphrase-related variables from its own
+    process environment and overwrites their bytes in the process environment block, so
+    they do not show up in ``/proc/<PID>/environ`` or ``ps`` output.
 
 .. passphrase_notes:
 

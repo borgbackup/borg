@@ -1620,7 +1620,12 @@ class TarfileObjectProcessors:
 
     def process_link(self, *, tarinfo, status, type):
         with self.create_helper(tarinfo, status, type) as (item, status):
-            item.source = tarinfo.linkname
+            source = tarinfo.linkname
+            if type == stat.S_IFREG:
+                # the target of a hard link is the path of another item, so it must be normalized the same way
+                # as create_helper does it for the item path. symlink targets must not be changed.
+                source = make_path_safe(os.path.normpath(source))
+            item.source = source
             return status
 
     def process_file(self, *, tarinfo, status, type, tar):

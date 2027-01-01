@@ -681,6 +681,40 @@ def test_create_pattern_exclude_folder_no_recurse(archivers, request):
     assert "A input/y/foo_y" in output
 
 
+@pytest.mark.parametrize("pattern", ["! input/x/", "! fm:input/x/", "! re:^input/x/"])
+def test_create_pattern_exclude_folder_contents_no_recurse(archivers, request, pattern):
+    """test that exclude-norecurse with a trailing slash archives the directory without scanning its contents (#7220)"""
+    archiver = request.getfixturevalue(archivers)
+    patterns_file_path2 = os.path.join(archiver.tmpdir, "patterns2")
+    with open(patterns_file_path2, "wb") as fd:
+        fd.write((pattern + "\n").encode())
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    create_regular_file(archiver.input_path, "x/do_not_touch", size=1024)
+    create_regular_file(archiver.input_path, "y/normal", size=1024)
+    output = cmd(archiver, "create", "-v", "--list", "--patterns-from=" + patterns_file_path2, "test", "input")
+    assert "input/x/do_not_touch" not in output
+    assert "d input/x" in output
+    assert "A input/y/normal" in output
+    list_output = cmd(archiver, "list", "test", "--format", "{type} {path}{NL}").splitlines()
+    assert "d input/x" in list_output
+    assert all("input/x/" not in line for line in list_output)
+
+
+def test_create_pattern_exclude_folder_contents_recurse(archivers, request):
+    """test that normal exclude with a trailing slash still recurses into the directory"""
+    archiver = request.getfixturevalue(archivers)
+    patterns_file_path2 = os.path.join(archiver.tmpdir, "patterns2")
+    with open(patterns_file_path2, "wb") as fd:
+        fd.write(b"+ input/x/keep\n- input/x/\n")
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    create_regular_file(archiver.input_path, "x/keep", size=1024)
+    create_regular_file(archiver.input_path, "x/skip", size=1024)
+    output = cmd(archiver, "create", "-v", "--list", "--patterns-from=" + patterns_file_path2, "test", "input")
+    assert "d input/x" in output
+    assert "A input/x/keep" in output
+    assert "- input/x/skip" in output
+
+
 def test_create_pattern_intermediate_folders_first(archivers, request):
     """test that intermediate folders appear first when patterns exclude a parent folder but include a child"""
     archiver = request.getfixturevalue(archivers)

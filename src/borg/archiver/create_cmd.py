@@ -750,6 +750,11 @@ class CreateMixIn:
                         else:
                             status = "+"  # included (dir)
                     if recurse:
+                        path_with_trailing_slash = path.rstrip("/") + "/"
+                        if not matcher.match(path_with_trailing_slash) and not matcher.recurse_dir:
+                            # A norecurse pattern matched "directory/", so do not scan or recurse into it (#7220).
+                            recurse = False
+                    if recurse:
                         with backup_io("scandir"):
                             entries = helpers.scandir_inorder(path=path, fd=child_fd)
                         for dirent in entries:

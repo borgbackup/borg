@@ -3,6 +3,8 @@
 
 import os, sys
 
+from PyInstaller.utils.hooks import collect_submodules
+
 is_win32 = sys.platform.startswith('win32')
 is_linux = sys.platform.startswith('linux')
 
@@ -33,6 +35,11 @@ else:
 hiddenimports.append('borg.chunkers.base')
 hiddenimports.append('borg.chunkers.phte_chunker')
 hiddenimports.append('borg.chunkers.kernel_env')
+
+# attrs (needed by trio, which pyfuse3 needs) imports some of its submodules lazily,
+# e.g. attr.validators, so PyInstaller's static analysis does not see them.
+# If attrs is not installed, this does not add anything.
+hiddenimports += collect_submodules('attr') + collect_submodules('attrs')
 
 block_cipher = None
 

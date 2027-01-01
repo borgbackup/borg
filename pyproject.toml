@@ -41,7 +41,7 @@ dependencies = [
   # .complete function rather than the other way round (which loses the --encryption completion)
   "shtab>=1.11.0",
   "backports-zstd; python_version < '3.14'", # for python < 3.14.
-  "jsonargparse>=4.47.0",
+  "jsonargparse>=4.47.0,<6",  # upper limit: we override a private method, see helpers/argparsing.py
   "PyYAML>=6.0.2",  # we need to register our types with yaml, jsonargparse uses yaml for config files
   "blake3 >= 1.0.10",
   "tzdata; sys_platform == 'win32'",  # zoneinfo has no system tz database on Windows (date: named zones)

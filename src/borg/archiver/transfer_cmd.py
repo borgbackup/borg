@@ -295,7 +295,9 @@ class TransferMixIn:
         If you want to globally change compression while transferring archives to the DST_REPO,
         give ``--compression=WANTED_COMPRESSION --recompress=always``.
 
-        The default is to transfer all archives.
+        The default is to transfer all archives that are not soft-deleted. Soft-deleted
+        archives stay in the source repository, where ``borg undelete`` can still restore
+        them, so they are not transferred.
 
         You could use the misc. archive filter options to limit which archives it will
         transfer, e.g. using the ``-a`` option. This is recommended for big

@@ -313,6 +313,12 @@ class HelpMixIn:
         in the repository. It can be given multiple times; an archive is only considered if it
         matches all given patterns.
 
+        The ``--exclude-archives`` option excludes archives matching a given pattern. It can be
+        given multiple times; an archive is excluded if it matches any given pattern.
+
+        When combined, an archive is only considered if it matches all ``--match-archives`` patterns
+        and none of the ``--exclude-archives`` patterns.
+
         Commands that also accept an archive NAME as a positional argument treat that NAME like
         an additional pattern, so NAME and ``--match-archives`` can be combined to narrow down the
         selection, e.g. ``borg prune home -a host:myhost``. NAME accepts the same prefixes as the
@@ -321,11 +327,18 @@ class HelpMixIn:
         The patterns can have a prefix of:
 
         - name: pattern match on the archive name (default)
-        - aid: prefix match on the archive id (only one result allowed)
+        - aid: prefix match on the archive id (must match precisely one archive)
         - user: exact match on the username who created the archive
         - host: exact match on the hostname where the archive was created
         - tags: match archives having all the given tags (comma-separated, e.g. tags:TAG1,TAG2)
         - date: match on the archive creation timestamp
+
+        An ``aid:`` pattern can specify either a full archive ID or a unique prefix
+        thereof. It must match exactly one archive. Unlike other selectors, ``aid:``
+        patterns are evaluated against all archives in the repository before
+        ``--match-archives`` and ``--exclude-archives`` are applied. This
+        ensures that typos and ambiguous prefixes raise an error instead
+        of silently failing to identify the intended archive.
 
         In case of a name pattern match,
         it uses pattern styles similar to the ones described by ``borg help patterns``:
@@ -406,12 +419,16 @@ class HelpMixIn:
             # archive creation date match
             borg delete -a 'date:2025-01'
             borg delete -a 'date:2025-01-01T14:30Z'
-            borg delete -a 'date:2025-01-01T09:30[America/New_York]'\n\n"""
+            borg delete -a 'date:2025-01-01T09:30[America/New_York]'
+
+            # exclude archives matching a pattern:
+            borg repo-list --exclude-archives 'sh:*tmp*'
+            borg repo-list -a 'host:kenny-pc' --exclude-archives 'tags:experimental'\n\n"""
     )
     helptext["placeholders"] = textwrap.dedent(
         """
         Repository URLs, the archive name arguments (``NAME``, ``OLDNAME``, ``NEWNAME``,
-        ``ARCHIVE1``, ``ARCHIVE2``), ``-a`` / ``--match-archives``, ``--comment`` and
+        ``ARCHIVE1``, ``ARCHIVE2``), ``-a`` / ``--match-archives``, ``--exclude-archives``, ``--comment`` and
         ``BORG_REMOTE_PATH`` values support these placeholders:
 
         {hostname}

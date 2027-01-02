@@ -19,7 +19,7 @@ class DeleteMixIn:
         dry_run = args.dry_run
         manifest = Manifest.load(repository)
         if args.name:
-            archive_infos = [manifest.archives.get_one(archive_match_patterns(args))]
+            archive_infos = [manifest.archives.get_one(archive_match_patterns(args), exclude=args.exclude_archives)]
         else:
             archive_infos = manifest.archives.list_considering(args)
         archive_infos = [ai for ai in archive_infos if "@PROT" not in ai.tags]
@@ -28,6 +28,7 @@ class DeleteMixIn:
             return
         # any explicitly given archive filter counts as a deliberate selection;
         # all these args are falsy when not given (--first / --last are PositiveInt, defaulting to None).
+        # --exclude-archives alone does not count: excluding one archive must not imply deleting all others.
         any_filters_given = any(
             (args.name, args.match_archives, args.first, args.last, args.oldest, args.newest, args.older, args.newer)
         )

@@ -1,6 +1,7 @@
 import pytest
 from datetime import datetime, timezone
 
+from ...helpers.errors import CommandError
 from ...helpers.time import safe_ns, safe_s, safe_timestamp, SUPPORT_32BIT_PLATFORMS, calculate_relative_offset
 from ...helpers.time import format_time, format_time_ns, OutputTimestamp
 from ...helpers.time import ns_to_pax_time, pax_time_to_ns, parse_local_timestamp
@@ -54,6 +55,15 @@ def test_calculate_relative_offset_year_regular():
     ts = datetime(2024, 6, 15, 12, 30, 45, tzinfo=timezone.utc)
     assert calculate_relative_offset("2y", ts, earlier=False) == datetime(2026, 6, 15, 12, 30, 45, tzinfo=timezone.utc)
     assert calculate_relative_offset("2y", ts, earlier=True) == datetime(2022, 6, 15, 12, 30, 45, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+@pytest.mark.parametrize("marker", ["9999y", "999999m", "9999999w", "9999999d", "999999999999d", "999999999999S"])
+def test_calculate_relative_offset_out_of_range(marker, earlier):
+    # the result is outside of the years 1..9999 supported by datetime.
+    ts = datetime(2024, 6, 15, tzinfo=timezone.utc)
+    with pytest.raises(CommandError, match=f"{marker}.*out of range"):
+        calculate_relative_offset(marker, ts, earlier=earlier)
 
 
 def test_format_time_ns():

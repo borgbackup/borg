@@ -823,6 +823,43 @@ def test_validate_format_item_hashes():
         ItemFormatter.validate_format("{" + key + "} {path}{NL}")
 
 
+def test_item_formatter_nanosecond_timestamps():
+    from unittest.mock import Mock
+
+    archive = Mock()
+    archive.name = "test"
+    archive.fpr = "01" * 32
+    archive.key.TYPE_STR = "aes256-ocb"
+    archive.key.id_key = b"k"
+    archive.key.chunk_seed = 0
+    archive.metadata = {}
+
+    item = Mock()
+    item.path = "file.txt"
+    item.mode = 0o100644
+    item.mtime = 1700000000_123456789
+    item.get = lambda k, d=None: {
+        "mtime": 1700000000_123456789,
+        "ctime": 1700000001_987654321,
+        "atime": None,
+        "uid": 1000,
+        "gid": 1000,
+        "user": "u",
+        "group": "g",
+    }.get(k, d)
+
+    fmt = ItemFormatter(archive, "{mtime} {isomtime} {isoctime} {isoatime}")
+    data = fmt.get_item_data(item, jsonline=True)
+    # ISO / JSON timestamps preserve full 9-digit nanosecond precision
+    assert ".123456789" in data["isomtime"]
+    assert ".987654321" in data["isoctime"]
+    # Missing atime falls back to mtime with nanosecond precision preserved
+    assert ".123456789" in data["isoatime"]
+    assert ".123456789" in data["mtime"].to_json()
+    # Human-readable text formatting remains compact (second precision)
+    assert ".123456789" not in f"{data['mtime']}"
+
+
 def test_replace_placeholders():
     replace_placeholders.reset()  # avoid overrides are spoiled by previous tests
     now = datetime.now()

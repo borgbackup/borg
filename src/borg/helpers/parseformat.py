@@ -1365,7 +1365,8 @@ class ItemFormatter(BaseFormatter):
         return hash.hexdigest()
 
     def format_time(self, key, item):
-        return OutputTimestamp(safe_timestamp(item.get(key) or item.mtime))
+        ts_ns = item.get(key) or item.mtime
+        return OutputTimestamp(safe_timestamp(ts_ns), ns=ts_ns)
 
     def format_iso_time(self, key, item):
         return self.format_time(key, item).isoformat()

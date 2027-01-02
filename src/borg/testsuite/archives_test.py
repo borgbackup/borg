@@ -560,6 +560,47 @@ def test_list_match_aid_ambiguous():
         ar.list(match=[f"aid:{prefix}"])
 
 
+def test_list_match_aid_multiple():
+    i1 = _archiveinfo("a", _id(1))
+    i2 = _archiveinfo("b", _id(2))
+    i3 = _archiveinfo("c", _id(3))
+    ar = _stub_info_tuples([i1, i2, i3])
+    p1 = bin_to_hex(_id(1))[:8]
+    p3 = bin_to_hex(_id(3))[:8]
+    assert ar.list(match=[f"aid:{p1},{p3}"]) == [i1, i3]
+    # Preserves archive_infos ordering and ignores empty segments from trailing/repeated commas.
+    assert ar.list(match=[f"aid:{p3},,{p1},"]) == [i1, i3]
+
+
+def test_list_match_aid_multiple_dedup():
+    i1 = _archiveinfo("a", _id(1))
+    i2 = _archiveinfo("b", _id(2))
+    ar = _stub_info_tuples([i1, i2])
+    p1_short = bin_to_hex(_id(1))[:4]
+    p1_long = bin_to_hex(_id(1))[:8]
+    assert ar.list(match=[f"aid:{p1_short},{p1_long}"]) == [i1]
+
+
+def test_list_match_aid_multiple_error():
+    id1 = bytes([0x01, 0x00]) + bytes(30)
+    id2 = bytes([0x01, 0x01]) + bytes(30)
+    id3 = bytes([0x02, 0x00]) + bytes(30)
+    i1 = _archiveinfo("a", id1)
+    i2 = _archiveinfo("b", id2)
+    i3 = _archiveinfo("c", id3)
+    ar = _stub_info_tuples([i1, i2, i3])
+    p3 = bin_to_hex(id3)[:4]
+    ambiguous = bin_to_hex(id1)[:2]  # "01" — matches both id1 and id2
+    with pytest.raises(CommandError, match=r"precisely one"):
+        ar.list(match=[f"aid:{p3},{ambiguous}"])
+    with pytest.raises(CommandError, match=r"precisely one"):
+        ar.list(match=[f"aid:{p3},deadbeef"])
+    with pytest.raises(CommandError, match=r"precisely one"):
+        ar.list(match=["aid:"])
+    with pytest.raises(CommandError, match=r"precisely one"):
+        ar.list(match=["aid:,"])
+
+
 def test_list_match_multiple_patterns():
     i1 = _archiveinfo("archive-a", _id(1), username="alice", hostname="laptop")
     i2 = _archiveinfo("archive-b", _id(2), username="alice", hostname="server")

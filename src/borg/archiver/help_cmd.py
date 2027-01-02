@@ -321,7 +321,7 @@ class HelpMixIn:
         The patterns can have a prefix of:
 
         - name: pattern match on the archive name (default)
-        - aid: prefix match on the archive id (only one result allowed)
+        - aid: prefix match on the archive id (comma-separated list allowed, e.g. aid:ID1,ID2; each ID must match precisely one archive)
         - user: exact match on the username who created the archive
         - host: exact match on the hostname where the archive was created
         - tags: match archives having all the given tags (comma-separated, e.g. tags:TAG1,TAG2)
@@ -394,6 +394,7 @@ class HelpMixIn:
 
             # archive id prefix match:
             borg delete -a 'aid:d34db33f'
+            borg delete -a 'aid:d34db33f,1ddaae55'
 
             # host or user match
             borg delete -a 'user:kenny'

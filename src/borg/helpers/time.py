@@ -4,6 +4,8 @@ from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
+from .errors import CommandError
+
 
 def parse_timestamp(timestamp, tzinfo=UTC):
     """Parse an ISO 8601 timestamp string.
@@ -156,6 +158,8 @@ def calculate_relative_offset(format_string, from_ts, earlier=False):
     Calculate an offset based on a relative marker (e.g., 7d for 7 days, 8m for 8 months).
 
     earlier indicates whether the offset should be applied towards an earlier time.
+
+    Raises CommandError if the resulting timestamp is outside of the range supported by datetime.
     """
     if from_ts is None:
         from_ts = archive_ts_now()
@@ -169,21 +173,25 @@ def calculate_relative_offset(format_string, from_ts, earlier=False):
             offset = int(match.group("offset"))
             offset *= -1 if earlier else 1
 
-            match unit:
-                case "y":
-                    return offset_n_months(from_ts, offset * 12)
-                case "m":
-                    return offset_n_months(from_ts, offset)
-                case "w":
-                    return from_ts + timedelta(days=offset * 7)
-                case "d":
-                    return from_ts + timedelta(days=offset)
-                case "H":
-                    return from_ts + timedelta(seconds=offset * 60 * 60)
-                case "M":
-                    return from_ts + timedelta(seconds=offset * 60)
-                case "S":
-                    return from_ts + timedelta(seconds=offset)
+            try:
+                match unit:
+                    case "y":
+                        return offset_n_months(from_ts, offset * 12)
+                    case "m":
+                        return offset_n_months(from_ts, offset)
+                    case "w":
+                        return from_ts + timedelta(days=offset * 7)
+                    case "d":
+                        return from_ts + timedelta(days=offset)
+                    case "H":
+                        return from_ts + timedelta(seconds=offset * 60 * 60)
+                    case "M":
+                        return from_ts + timedelta(seconds=offset * 60)
+                    case "S":
+                        return from_ts + timedelta(seconds=offset)
+            except (ValueError, OverflowError):
+                # datetime only supports the years 1..9999.
+                raise CommandError(f"Relative time offset {format_string} is out of range.") from None
 
     raise ValueError(f"Invalid relative ts offset format: {format_string}")
 

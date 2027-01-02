@@ -1389,3 +1389,46 @@ def test_compact_builds_the_chunk_index_only_once(archivers, request, monkeypatc
     # the repository is still intact and the surviving archive still reads back
     cmd(archiver, "check")
     cmd(archiver, "list", survivor)
+
+
+def test_compact_below_gate_keeps_soft_deleted_archives(archivers, request):
+    # compact.rst promises that below the all-packs gate the repository is left untouched: no pack
+    # is dropped or rewritten, so nothing is reclaimed - and a soft-deleted archive must stay
+    # recoverable with "borg undelete" then. Nuking it would be irreversible data loss for zero gain.
+    archiver = request.getfixturevalue(archivers)
+
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    # ~8 MB in one pack, so reclaiming the ~40 kB of the deleted archive stays below the gate floor (2%).
+    create_regular_file(archiver.input_path, "big_dir/blob", contents=os.urandom(8 * 1024 * 1024))
+    create_regular_file(archiver.input_path, "gone_dir/gone_file", contents=b"G" * (40 * 1024))
+    cmd(archiver, "create", "--compression", "none", "big", "input/big_dir")
+    cmd(archiver, "create", "--compression", "none", "gone", "input/gone_dir")
+    cmd(archiver, "delete", "gone")  # soft-delete
+
+    output = cmd(archiver, "compact", "-v")
+    assert "freeing 0 B" in output  # the all-packs gate let nothing through ...
+    assert "Cleaning archives directory" not in output  # ... so the soft-deleted archive is kept
+    assert "Would undelete: gone" in cmd(archiver, "undelete", "--dry-run", "--list", "-a", "sh:*")
+    cmd(archiver, "undelete", "gone")  # and it can be recovered again
+
+    # once compaction does act, the soft-deleted archive is gone for good, as documented.
+    cmd(archiver, "delete", "gone")
+    output = cmd(archiver, "compact", "--threshold", "0", "-v")
+    assert "Cleaning archives directory" in output
+    assert "Would undelete" not in cmd(archiver, "undelete", "--dry-run", "--list", "-a", "sh:*")
+
+
+def test_compact_dry_run_reports_soft_deleted_archives(archivers, request):
+    # A dry run must say what it would do, including the irreversible part: the soft-deleted
+    # archives that a real run would nuke (and that "borg undelete" could recover until then).
+    archiver = request.getfixturevalue(archivers)
+
+    cmd(archiver, "repo-create", RK_ENCRYPTION)
+    create_regular_file(archiver.input_path, "gone_dir/gone_file", contents=b"G" * (40 * 1024))
+    cmd(archiver, "create", "--compression", "none", "gone", "input/gone_dir")
+    cmd(archiver, "delete", "gone")
+
+    output = cmd(archiver, "compact", "--dry-run", "-v", "--threshold", "0")
+    assert "Would delete 1 soft-deleted archive(s)" in output
+    # the dry run changed nothing, so the archive is still recoverable
+    assert "Would undelete: gone" in cmd(archiver, "undelete", "--dry-run", "--list", "-a", "sh:*")
